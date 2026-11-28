@@ -1,0 +1,70 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    @apply bg-obsidian text-parchment antialiased;
+    background-image:
+      radial-gradient(1100px 600px at 18% -10%, rgba(240, 180, 92, 0.08), transparent 60%),
+      radial-gradient(900px 520px at 100% 0%, rgba(92, 118, 168, 0.12), transparent 55%),
+      radial-gradient(700px 500px at 50% 120%, rgba(229, 72, 77, 0.06), transparent 60%);
+    background-attachment: fixed;
+  }
+
+  button {
+    @apply select-none;
+  }
+}
+
+@layer components {
+  .panel {
+    @apply rounded-xl border border-line/80 bg-panel/85 shadow-[0_18px_50px_rgba(0,0,0,0.45)] backdrop-blur;
+  }
+
+  .label {
+    @apply text-[10px] font-semibold uppercase tracking-[0.22em] text-parchment/45;
+  }
+
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg border px-3.5 py-2 text-sm font-medium transition
+      disabled:cursor-not-allowed disabled:opacity-40;
+  }
+
+  .btn-ember {
+    @apply btn border-ember/40 bg-ember/15 text-ember hover:bg-ember/25;
+  }
+
+  .btn-ghost {
+    @apply btn border-line bg-raised/60 text-parchment/80 hover:border-parchment/30 hover:text-parchment;
+  }
+
+  .btn-blood {
+    @apply btn border-blood/40 bg-blood/10 text-blood hover:bg-blood/20;
+  }
+
+  .chip {
+    @apply inline-flex items-center gap-1.5 rounded-full border border-line bg-raised/70 px-2.5 py-1
+      text-[11px] font-medium text-parchment/70;
+  }
+
+  .log-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: #2c3b57 transparent;
+  }
+
+  .log-scroll::-webkit-scrollbar {
+    width: 8px;
+  }
+
+  .log-scroll::-webkit-scrollbar-thumb {
+    border-radius: 9999px;
+    background: #2c3b57;
+  }
+}

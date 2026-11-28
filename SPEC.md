@@ -1,0 +1,283 @@
+# Traitor's Gambit — Specification
+
+Real-time multiplayer chess variant with hidden bribes, sleeper agents, and
+loyalty audits. This document is the single source of truth for rules and
+invariants. Where the brief is silent, the "Resolved ambiguities" section at the
+bottom applies.
+
+Stack: npm workspaces, TypeScript end-to-end.
+
+```
+packages/engine   pure game engine + Vitest tests (NO chess.js)
+apps/server       Express + Socket.IO, in-memory rooms (Phase 2)
+apps/web          React + Vite + Tailwind (Phase 3)
+```
+
+---
+
+## 1. Board & pieces
+
+- Standard 8×8 board, standard starting position.
+- Every piece carries:
+  - `id` — stable identifier, survives promotion (e.g. `white-pawn-e2`)
+  - `type` — `pawn | knight | bishop | rook | queen | king`
+  - `apparentColor` — the color everyone on the board sees
+  - `trueOwner` — the color that actually controls the piece's loyalty
+  - `isRevealed` — a traitor that has publicly flipped sides
+  - `canBeBribed` — public flag; `false` once revealed (or for royalty)
+  - `bribedOnTurn` — ply at which the piece was last bribed (`-1` for pre-game moles)
+  - `hasMoved` — used for pawn double-step (and castling bookkeeping)
+- Indices: `square = rank * 8 + file`; rank 0 = rank 1, file 0 = a-file.
+  White advances toward rank 8 (`+8`), Black toward rank 1 (`-8`).
+
+### Royal Immunity (rule i)
+
+Kings and Queens can **never** be bribed and never change allegiance.
+Pawns, Knights, Bishops, and Rooks are corruptible.
+
+A bribed (unrevealed) pawn that is promoted to a **Queen** loses its bride:
+Royal Immunity applies and `trueOwner` reverts to the promoting player.
+
+---
+
+## 2. Secret economy (private per player)
+
+| Constant            | Value                                     |
+| ------------------- | ----------------------------------------- |
+| Starting gold       | 5                                         |
+| End-of-turn income  | +1 gold, after the secret-action step      |
+| Capture bounty      | pawn +1, knight/bishop +3, rook +5, queen +6 |
+| Pre-game mole cost  | 0                                         |
+| Bribe cost          | pawn 3, knight 7, bishop 7, rook 11        |
+| Audit cost          | 4                                         |
+| Audit reward        | +2 (only when the audit exposes a traitor) |
+| Sleeper cap         | 2 active, unrevealed spies per player      |
+
+- Gold is **strictly private**. It is never serialized to the opponent in any
+  form (no totals, no deltas, no inferred log entries).
+- Every gold change happens server-side inside the atomic turn resolution.
+
+---
+
+## 3. Phase 0 — pre-game mole (simultaneous, secret)
+
+- Before ply 1, each player secretly selects **1 enemy Pawn** as a sleeper
+  agent for 0 gold. White picks a black pawn, Black picks a white pawn.
+- A mole is `trueOwner = chooser`, `apparentColor` unchanged,
+  `bribedOnTurn = -1`, `isRevealed = false`.
+- A mole counts toward the 2-sleeper cap (so a player can still bribe only 1
+  more unrevealed spy).
+- Moles can activate from Turn 1 (the fuse only applies to bribes placed
+  during play), subject to the home-rank pawn restriction (§4 / §8).
+- Play (White's ply 1) starts only when both players have locked in a mole.
+
+---
+
+## 4. Bribery (BRIBE)
+
+A bribe is a **secret action** bundled with, never replacing, your chess move.
+
+Eligibility for target piece `t`:
+- `t.apparentColor === opponent`
+- `t.type` is pawn/knight/bishop/rook (royal immunity excludes K/Q)
+- `!t.isRevealed && t.canBeBribed`
+- `t.trueOwner === t.apparentColor` (a piece already secretly owned cannot be
+  "re-bribed"; stealing an opponent's sleeper is not allowed)
+- briber has ≥ cost gold and `sleeperCount < 2`
+
+On success, atomically: deduct cost, `t.trueOwner = briber`,
+`t.bribedOnTurn = current ply`. Nothing is broadcast — the victim must not be
+able to tell.
+
+- **Sleeper cap**: at most 2 pieces per player with
+  `trueOwner === player && !isRevealed` may exist on the board.
+- **1-turn fuse**: a bribed piece cannot be activated on the turn it was
+  bought. Activation requires `ply >= bribedOnTurn + 2` (i.e. at least one
+  opponent ply elapsed). Moles (`bribedOnTurn = -1`) pass from ply 1.
+- **Dormant**: unrevealed traitors look normal, can be moved/castled with by the
+  victim, and are ordinary capture targets. If captured or sacrificed before
+  reveal, the briber's gold is simply lost.
+- **No ping-pong**: a revealed piece has `canBeBribed = false` and can never be
+  bribed again.
+
+### Activation (betrayal reveal)
+
+On your turn, instead of moving one of your own pawns-knights-bishops-rooks-etc,
+you may move an **unrevealed enemy-appearing piece with `trueOwner === you`**.
+Validation:
+1. Piece exists, `apparentColor !== you`, `trueOwner === you`, `!isRevealed`.
+2. Fuse satisfied (above).
+3. **Home-rank pawn rule**: a pawn standing on its apparent color's starting
+   rank (rank 2 for White-appearing pawns, rank 7 for Black-appearing pawns)
+   may never activate. It may still be chosen as a mole or bribed there; it
+   stays dormant until its apparent owner moves it off that rank, after which
+   it activates normally once the fuse is satisfied. This blocks instant
+   Turn-1 back-rank queen drops/promotions.
+4. Destination legal **after flipping** the piece to your color (movement,
+   captures, en passant, promotion rules apply; castling not applicable since
+   royalty cannot be bribed).
+5. **No Turn-0 assassination**: on the reveal ply the move may not capture the
+   enemy King. (Moving to attack the King is allowed; the opponent gets a turn.)
+
+Effect: `apparentColor = you`, `isRevealed = true`, `canBeBribed = false`,
+execute the move, broadcast a public betrayal event. The piece is henceforth a
+normal piece of your color.
+
+### Sleeper count
+
+`sleeperCount = count(piece.trueOwner === color && piece.apparentColor !== color && !piece.isRevealed)`
+Revealed pieces have `apparentColor === trueOwner`, so they drop out of the cap.
+
+---
+
+## 5. Loyalty audit (AUDIT)
+
+- Cost 4 gold; counts as your one secret action for the turn.
+- Target: any one of your own apparent non-royal pieces
+  (`apparentColor === you`, not king/queen) that is still unrevealed and
+  bribable. Publicly revealed pieces and anything with `canBeBribed = false`
+  are rejected (`not-auditable`); royalty stays `royal-immunity`.
+- Result:
+  - **Target is a traitor** (`trueOwner !== you`): the piece is exposed and
+    immediately executed (removed from the board); you gain +2 gold. Both
+    players are notified of the execution (public event).
+  - **Target is loyal**: nothing happens, 4 gold is spent, and the opponent is
+    **not** notified in any way. Only the auditor sees a private log entry.
+
+---
+
+## 6. Combat, check & victory
+
+- No check, checkmate, stalemate or move-legality-vs-check logic anywhere.
+  This is deliberate: any check computation would leak hidden information.
+- A King may capture and be captured like any piece (subject to rule 4's
+  no-Turn-0-assassination).
+- Game ends immediately when either King is captured.
+- Castling does **not** validate attacked squares (consistent with having no
+  check detection).
+
+---
+
+## 7. Turn payload & exact resolution order
+
+```ts
+type TurnPayload = {
+  move: { from: Square; to: Square; promotion?: PieceType };
+  secretAction?:
+    | { type: 'BRIBE'; targetPieceId: string }
+    | { type: 'AUDIT'; targetPieceId: string };
+};
+```
+
+Resolution is **atomic** (validate against a draft of the state; commit only on
+full success):
+
+1. Validate and execute `move` against the pre-action board. If it is an
+   activation, enforce fuse + no-King-capture, flip the piece, emit betrayal.
+   Award capture bounty to the mover (by captured type).
+2. If the enemy King was captured → game over; skip steps 3–5.
+3. Validate and execute `secretAction` (if any) against the post-move board.
+   (A bounty earned in step 1 can fund a bribe in step 3.)
+4. Award `+1` income to the acting player.
+5. Switch active color, increment ply, then check draws (50-move, no legal
+   moves).
+
+The returned `TurnReport.ply` always reports the ply that was just played
+(i.e. the state's ply before the increment), never the next player's ply.
+
+Move legality (no check rules): standard piece geometry; no capturing your own
+`apparentColor`; pawns: single push, double push from start rank if `!hasMoved`
+and not revealed, diagonal capture, en passant; promotion to Q/R/B/N on the last
+rank; castling with unmoved-appearing K/R on home squares, empty path, intact
+rights.
+
+### 50-move draw
+
+`halfmoveClock` resets on any capture, any pawn push (incl. en passant and
+promotion), any betrayal reveal, and any audit execution; otherwise it
+increments once per turn. At `>= 100` plies the game is a draw.
+
+---
+
+## 8. Edge cases (must be implemented and tested)
+
+- **Flipped pawn direction**: once a bribed pawn is revealed its forward
+  direction is its new color's direction (toward its former King). A revealed
+  pawn moves 1 square forward (never a double step) and captures diagonally
+  forward in its new direction. Before reveal the victim moves it as a normal
+  pawn of its apparent color (double step allowed if unused).
+- **Home-rank pawn restriction**: a pawn may never reveal while standing on its
+  apparent color's home rank (rank 2 White-appearing / rank 7 Black-appearing),
+  so a Turn-1 `d7`/`e7` mole cannot flip into a back-rank queen or capture on
+  the promotion rank. It stays dormant until its apparent owner pushes it.
+- **Castling with a bribed rook**: allowed normally so castling never leaks spy
+  status. The rook relocates to the castled square and remains unrevealed.
+- **Promotion of a bribed pawn**: promoting to R/B/N keeps secret ownership;
+  promoting to Queen breaks the bribe (`trueOwner` reverts to the promoter,
+  `canBeBribed = false`). Promotion to Queen always clears `canBeBribed`, even
+  for a loyal pawn — queens are never bribable.
+- **En passant**: standard; the en-passant target is cleared every turn unless a
+  double push just happened. It is public information.
+- **Castling rights are keyed to the corner square**: `a1` → White queen-side,
+  `h1` → White king-side, `a8` → Black queen-side, `h8` → Black king-side. A
+  right is lost whenever any piece *moves from* that square (including a
+  betrayal activation that walks a spy rook off the enemy corner), is
+  *captured on* it, is *executed there* by an audit, or when that color's king
+  moves. Moving a spy rook normally consumes the victim's right, which is
+  normal chess behavior and leaks nothing.
+- **Capture of your own hidden spy**: it appears enemy, so it is capturable; the
+  attacker gains the normal bounty and the briber loses their investment.
+- **Audit executing an enemy spy** removes it from the board; it does not end
+  the game even if it was the only "extra" piece.
+
+---
+
+## 9. Security invariant — server-authoritative sanitization
+
+The server owns the master `GameState` and NEVER broadcasts it.
+
+```ts
+sanitizeStateForPlayer(state, playerColor): ClientGameView
+```
+
+Requirements:
+- Opponent gold is absent entirely — not zeroed, not a boolean, not in logs.
+- Every board piece omits `trueOwner` and `bribedOnTurn`.
+- `secretlyOwned` is `true` **only** when
+  `piece.apparentColor !== playerColor && piece.trueOwner === playerColor && !piece.isRevealed`
+  — i.e. only the viewer's own unrevealed, enemy-appearing spies. Pieces the
+  viewer appears to own are always `false`, so an enemy bribe (or its absence)
+  can never be inferred from the flag flipping.
+- The move log contains all public events plus only the entries whose
+  `privateTo === playerColor`. Failed audits and successful bribes are private
+  (only the actor sees them), and there is no "the opponent did something
+  secret" marker.
+- `yourSleeperCount` is derived for the receiving player only; the opponent's
+  sleeper count and mole choice are never included.
+- `moleLocked` exposes only booleans (did you / did the opponent lock), never
+  which piece.
+
+The client view also carries the receiving player's legal moves (own pieces
+plus their own ready-to-activate sleepers) to drive the UI. Generating legal
+moves never reveals opponent secrets because it is computed per viewing player.
+
+---
+
+## 10. Resolved ambiguities (decisions)
+
+1. **Bribe only genuinely loyal targets**: `trueOwner === apparentColor`
+   required, so an opponent's existing mole cannot be re-bribed away.
+2. **No-legal-move draw**: with no check detection there is no stalemate; if the
+   side to move has no legal move (including activations), the game is a draw.
+3. **Castling ignores attacked squares** (no check knowledge).
+4. **Ply numbering**: the ply of the turn being played. White plys are odd,
+   Black even; ply 1 is White's first turn after Phase 0. `bribedOnTurn`
+   stores the ply of the bribe; moles store `-1`.
+5. **Income** is always awarded after the secret action, on the same turn as
+   the move — even if the secret action failed (validation failure aborts the
+   entire turn atomically, so a failed action means no turn at all).
+6. **Bounty and audit reward** are credited in the same turn, so they can fund
+   that turn's bribe (bounty) or be observed in the same turn's state.
+7. **Log visibility**: `move | capture | castle | promotion | betrayal |
+   audit-success | game-start | game-end | draw | mole-locked` are public;
+   `bribe | audit-failure` are private to the actor.

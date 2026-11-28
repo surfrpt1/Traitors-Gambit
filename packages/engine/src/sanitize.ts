@@ -1,0 +1,56 @@
+import { opposite } from './board';
+import { SLEEPER_CAP } from './constants';
+import { legalMovesForPlayer } from './moves';
+import { countSleepers } from './sleepers';
+import type { ClientGameView, ClientPiece, Color, GameState } from './types';
+
+/**
+ * Server-authoritative redaction. The master state never leaves the server;
+ * this is the only shape a client may ever receive.
+ */
+export function sanitizeStateForPlayer(state: GameState, playerColor: Color): ClientGameView {
+  const opponent = opposite(playerColor);
+
+  const board: (ClientPiece | null)[] = state.board.map((piece) =>
+    piece
+      ? {
+          id: piece.id,
+          type: piece.type,
+          apparentColor: piece.apparentColor,
+          isRevealed: piece.isRevealed,
+          canBeBribed: piece.canBeBribed,
+          secretlyOwned:
+            piece.apparentColor !== playerColor && piece.trueOwner === playerColor && !piece.isRevealed,
+        }
+      : null,
+  );
+
+  return {
+    gameId: state.gameId,
+    yourColor: playerColor,
+    phase: state.phase,
+    status: state.status,
+    winner: state.winner,
+    drawReason: state.drawReason,
+    turn: state.turn,
+    ply: state.ply,
+    board,
+    yourGold: state.gold[playerColor],
+    yourSleeperCount: countSleepers(state, playerColor),
+    sleeperCap: SLEEPER_CAP,
+    castling: {
+      white: { ...state.castling.white },
+      black: { ...state.castling.black },
+    },
+    enPassantTarget: state.enPassantTarget,
+    halfmoveClock: state.halfmoveClock,
+    moleLocked: {
+      you: Boolean(state.moles[playerColor]),
+      opponent: Boolean(state.moles[opponent]),
+    },
+    legalMoves: legalMovesForPlayer(state, playerColor),
+    log: state.log
+      .filter((entry) => entry.visibility === 'public' || entry.privateTo === playerColor)
+      .map((entry) => ({ ply: entry.ply, kind: entry.kind, actor: entry.actor, text: entry.text })),
+  };
+}

@@ -1,0 +1,140 @@
+export type Color = 'white' | 'black';
+
+export type PieceType = 'pawn' | 'knight' | 'bishop' | 'rook' | 'queen' | 'king';
+
+/** 0..63, rank * 8 + file, rank 0 = rank 1, file 0 = a-file. */
+export type Square = number;
+
+export interface Piece {
+  id: string;
+  type: PieceType;
+  apparentColor: Color;
+  trueOwner: Color;
+  isRevealed: boolean;
+  canBeBribed: boolean;
+  /** Ply at which the piece was bribed; -1 for pre-game moles; null if never. */
+  bribedOnTurn: number | null;
+  hasMoved: boolean;
+}
+
+export type GamePhase = 'mole-selection' | 'playing' | 'finished';
+
+export type GameStatus = 'mole-selection' | 'active' | 'white-won' | 'black-won' | 'draw';
+
+export interface CastlingRights {
+  kingSide: boolean;
+  queenSide: boolean;
+}
+
+export type LogKind =
+  | 'move'
+  | 'capture'
+  | 'castle'
+  | 'promotion'
+  | 'betrayal'
+  | 'audit-success'
+  | 'audit-failure'
+  | 'bribe'
+  | 'mole-locked'
+  | 'game-start'
+  | 'game-end'
+  | 'draw';
+
+export interface LogEntry {
+  ply: number;
+  kind: LogKind;
+  actor: Color;
+  text: string;
+  visibility: 'public' | 'private';
+  privateTo?: Color;
+}
+
+export interface GameState {
+  gameId: string;
+  phase: GamePhase;
+  status: GameStatus;
+  winner: Color | null;
+  drawReason: string | null;
+  board: (Piece | null)[];
+  turn: Color;
+  /** Current half-turn number; ply 1 is White's first turn after Phase 0. */
+  ply: number;
+  gold: Record<Color, number>;
+  castling: Record<Color, CastlingRights>;
+  /** Square a pawn may capture onto en passant this turn, if any. */
+  enPassantTarget: Square | null;
+  halfmoveClock: number;
+  /** piece id chosen by each player as their pre-game mole. */
+  moles: Partial<Record<Color, string>>;
+  log: LogEntry[];
+}
+
+export interface MoveInput {
+  from: Square;
+  to: Square;
+  promotion?: PieceType;
+}
+
+export type SecretAction =
+  | { type: 'BRIBE'; targetPieceId: string }
+  | { type: 'AUDIT'; targetPieceId: string };
+
+export interface TurnPayload {
+  move: MoveInput;
+  secretAction?: SecretAction;
+}
+
+export interface MoveOption {
+  from: Square;
+  to: Square;
+  promotion?: PieceType;
+}
+
+export interface TurnReport {
+  ply: number;
+  status: GameStatus;
+  gameOver: boolean;
+  betrayedPieceId: string | null;
+  capturedPieceId: string | null;
+  auditResult: 'traitor-executed' | 'loyal' | null;
+  bribeSucceeded: boolean;
+}
+
+/** Board piece as sent to a client; carries no ownership secrets. */
+export interface ClientPiece {
+  id: string;
+  type: PieceType;
+  apparentColor: Color;
+  isRevealed: boolean;
+  canBeBribed: boolean;
+  /** True only for the viewing player's own unrevealed spies. */
+  secretlyOwned: boolean;
+}
+
+export interface ClientLogEntry {
+  ply: number;
+  kind: LogKind;
+  actor: Color;
+  text: string;
+}
+
+export interface ClientGameView {
+  gameId: string;
+  yourColor: Color;
+  phase: GamePhase;
+  status: GameStatus;
+  winner: Color | null;
+  drawReason: string | null;
+  turn: Color;
+  ply: number;
+  board: (ClientPiece | null)[];
+  yourGold: number;
+  yourSleeperCount: number;
+  sleeperCap: number;
+  castling: Record<Color, CastlingRights>;
+  enPassantTarget: Square | null;
+  halfmoveClock: number;
+  moleLocked: { you: boolean; opponent: boolean };
+  legalMoves: MoveOption[];
+  log: ClientLogEntry[];
+}
