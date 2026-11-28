@@ -4,6 +4,8 @@
 
 A real-time multiplayer online chess variant built with a custom server-authoritative hidden-information engine (no `chess.js`), Socket.IO, and React.
 
+**Live demo:** https://traitors-gambit.onrender.com — play a friend, or use **Play vs. Bot** (Casual or Tactical). Hosted on Render's free tier, so the first visit after idle can take up to a minute to wake.
+
 ---
 
 ## The Origin — Raw Notebook Notes
@@ -232,3 +234,8 @@ The monorepo is configured as a **single production service**—Express serves t
 4. Start command: `npm start`
 5. Health check path: `/health`
 6. Generate a public domain and share the link to play!
+
+### Current Live Deployment
+
+* **Render:** https://traitors-gambit.onrender.com (service deployed from `main`)
+* Free plan instances sleep when idle; the first request afterwards pays a cold-start penalty.
