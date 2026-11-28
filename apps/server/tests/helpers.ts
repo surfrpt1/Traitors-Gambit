@@ -1,6 +1,6 @@
 import { io as createClient, type Socket } from 'socket.io-client';
 import { parseSquare, type ClientGameView, type MoveInput, type PieceType, type SecretAction } from '@traitors-gambit/engine';
-import { createGameServer, type GameServer } from '../src/server';
+import { createGameServer, type GameServer, type GameServerOptions } from '../src/server';
 
 export interface TestServer extends GameServer {
   url: string;
@@ -76,8 +76,8 @@ export interface Tracker {
   latestStatus: () => RoomStatus | undefined;
 }
 
-export async function startTestServer(): Promise<TestServer> {
-  const server = createGameServer();
+export async function startTestServer(options?: GameServerOptions): Promise<TestServer> {
+  const server = createGameServer(options);
   await new Promise<void>((resolve) => server.httpServer.listen(0, '127.0.0.1', resolve));
   const address = server.httpServer.address();
   if (address === null || typeof address === 'string') throw new Error('server did not bind a port');

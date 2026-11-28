@@ -26,6 +26,8 @@ export interface Room {
   /** Present only for solo games: the virtual seat and its pending timer. */
   bot?: BotSeat;
   botTimer?: ReturnType<typeof setTimeout>;
+  /** Last time anyone did something meaningful in this room; drives idle cleanup. */
+  lastActivity: number;
 }
 
 export function generateRoomCode(taken: (code: string) => boolean): string {
@@ -44,7 +46,12 @@ export function createRoom(code: string): Room {
     engine: new GameEngine(createInitialState(code)),
     seats: {},
     rematchVotes: new Set(),
+    lastActivity: Date.now(),
   };
+}
+
+export function touchRoom(room: Room): void {
+  room.lastActivity = Date.now();
 }
 
 export function createPlayerToken(): string {

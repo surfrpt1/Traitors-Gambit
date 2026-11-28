@@ -18,10 +18,13 @@ import {
   type TurnPayload,
   type TurnReport,
 } from '@traitors-gambit/engine';
-import { createPlayerToken, createRoom, generateRoomCode, type Room, type Seat } from './rooms';
+import { createPlayerToken, createRoom, generateRoomCode, touchRoom, type Room, type Seat } from './rooms';
 
 export interface GameServerOptions {
   corsOrigins?: string[];
+  /** Idle time after which a room with no connected players is swept. */
+  roomIdleTtlMs?: number;
+  sweepIntervalMs?: number;
 }
 
 export interface GameServer {
@@ -38,6 +41,10 @@ type AckCallback = (response: Ack) => void;
 
 const SEATS: readonly Color[] = ['white', 'black'];
 const ROOM_CODE_PATTERN = /^[A-Z0-9]{6}$/;
+const RATE_LIMIT_WINDOW_MS = 10_000;
+export const RATE_LIMIT_MAX_EVENTS = 30;
+export const DEFAULT_ROOM_IDLE_TTL_MS = 2 * 60 * 60 * 1000;
+const DEFAULT_SWEEP_INTERVAL_MS = 60 * 1000;
 
 function accept(extra: Record<string, unknown> = {}): Ack {
   return { ok: true, ...extra };
@@ -147,6 +154,22 @@ function cancelBotTimer(room: Room): void {
 }
 
 /**
+ * Drop rooms that have been idle past the TTL with nobody connected. Rooms with
+ * a live socket are never swept, however long the players stare at the board.
+ */
+export function sweepIdleRooms(rooms: Map<string, Room>, now: number, ttlMs: number): string[] {
+  const removed: string[] = [];
+  for (const [code, room] of rooms) {
+    const occupied = SEATS.some((color) => room.seats[color]?.socketId != null);
+    if (occupied || now - room.lastActivity <= ttlMs) continue;
+    cancelBotTimer(room);
+    rooms.delete(code);
+    removed.push(code);
+  }
+  return removed;
+}
+
+/**
  * If the virtual seat owes the room an action, schedule exactly one delayed
  * reply. The bot reads only its sanitized view, same as any client would.
  */
@@ -245,8 +268,24 @@ export function createGameServer(options: GameServerOptions = {}): GameServer {
   const httpServer = createServer(app);
   const io = new Server(httpServer, { cors: { origin: corsOrigin } });
   const rooms = new Map<string, Room>();
+  const roomIdleTtlMs = options.roomIdleTtlMs ?? DEFAULT_ROOM_IDLE_TTL_MS;
+  const sweepIntervalMs = options.sweepIntervalMs ?? DEFAULT_SWEEP_INTERVAL_MS;
+  const sweeper = setInterval(() => sweepIdleRooms(rooms, Date.now(), roomIdleTtlMs), sweepIntervalMs);
+  sweeper.unref();
 
   io.on('connection', (socket) => {
+    // Fixed-window limiter: generous for real play, hostile to ack spam.
+    const allowAction = (): boolean => {
+      const now = Date.now();
+      const bucket = socket.data.rate as { count: number; resetAt: number } | undefined;
+      if (!bucket || now >= bucket.resetAt) {
+        socket.data.rate = { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS };
+        return true;
+      }
+      bucket.count += 1;
+      return bucket.count <= RATE_LIMIT_MAX_EVENTS;
+    };
+
     const roomOfSocket = (): Room | undefined => {
       const code = socket.data.roomCode as string | undefined;
       return code ? rooms.get(code) : undefined;
@@ -271,11 +310,16 @@ export function createGameServer(options: GameServerOptions = {}): GameServer {
             changed = true;
           }
         }
-        if (changed) broadcastRoomStatus(io, room);
+        if (changed) {
+          touchRoom(room);
+          if (room.bot) cancelBotTimer(room);
+          broadcastRoomStatus(io, room);
+        }
       }
     };
 
     socket.on('create_room', (_payload: unknown, ack?: AckCallback) => {
+      if (!allowAction()) return ack?.(reject('rate-limited', 'Too many actions — slow down.'));
       try {
         detachSocket();
         const room = createRoom(generateRoomCode((candidate) => rooms.has(candidate)));
@@ -299,6 +343,7 @@ export function createGameServer(options: GameServerOptions = {}): GameServer {
     });
 
     socket.on('create_bot_game', (payload: { color?: unknown; difficulty?: unknown } | undefined, ack?: AckCallback) => {
+      if (!allowAction()) return ack?.(reject('rate-limited', 'Too many actions — slow down.'));
       try {
         const requestedColor = payload?.color === 'black' ? 'black' : payload?.color === 'random' ? 'random' : 'white';
         const difficulty: BotDifficulty = payload?.difficulty === 'tactical' ? 'tactical' : 'casual';
@@ -332,6 +377,7 @@ export function createGameServer(options: GameServerOptions = {}): GameServer {
     });
 
     socket.on('join_room', (payload: { roomCode?: unknown } | undefined, ack?: AckCallback) => {
+      if (!allowAction()) return ack?.(reject('rate-limited', 'Too many actions — slow down.'));
       try {
         const code = typeof payload?.roomCode === 'string' ? payload.roomCode.trim().toUpperCase() : '';
         if (!ROOM_CODE_PATTERN.test(code)) return ack?.(reject('invalid-room-code'));
@@ -344,6 +390,7 @@ export function createGameServer(options: GameServerOptions = {}): GameServer {
         room.seats.black = { color: 'black', token, socketId: socket.id };
         socket.data.roomCode = room.code;
         socket.data.color = 'black';
+        touchRoom(room);
         broadcastRoomState(io, room);
         broadcastRoomStatus(io, room);
         ack?.(
@@ -362,6 +409,7 @@ export function createGameServer(options: GameServerOptions = {}): GameServer {
     socket.on(
       'reconnect_room',
       (payload: { roomCode?: unknown; playerToken?: unknown } | undefined, ack?: AckCallback) => {
+        if (!allowAction()) return ack?.(reject('rate-limited', 'Too many actions — slow down.'));
         try {
           const code = typeof payload?.roomCode === 'string' ? payload.roomCode.trim().toUpperCase() : '';
           const token = typeof payload?.playerToken === 'string' ? payload.playerToken : '';
@@ -379,6 +427,7 @@ export function createGameServer(options: GameServerOptions = {}): GameServer {
           seat.socketId = socket.id;
           socket.data.roomCode = room.code;
           socket.data.color = seat.color;
+          touchRoom(room);
           broadcastRoomStatus(io, room);
           ack?.(
             accept({
@@ -394,11 +443,13 @@ export function createGameServer(options: GameServerOptions = {}): GameServer {
     );
 
     socket.on('submit_mole', (payload: { targetPieceId?: unknown } | undefined, ack?: AckCallback) => {
+      if (!allowAction()) return ack?.(reject('rate-limited', 'Too many actions — slow down.'));
       const auth = authenticated();
       if (!auth) return ack?.(reject('not-in-room'));
       if (typeof payload?.targetPieceId !== 'string') return ack?.(reject('bad-input'));
       try {
         auth.room.engine.submitMole(auth.seat.color, payload.targetPieceId);
+        touchRoom(auth.room);
         broadcastRoomState(io, auth.room);
         ack?.(accept());
         scheduleBotIfNeeded(io, auth.room);
@@ -408,11 +459,13 @@ export function createGameServer(options: GameServerOptions = {}): GameServer {
     });
 
     socket.on('submit_turn', (payload: unknown, ack?: AckCallback) => {
+      if (!allowAction()) return ack?.(reject('rate-limited', 'Too many actions — slow down.'));
       const auth = authenticated();
       if (!auth) return ack?.(reject('not-in-room'));
       if (!isTurnPayload(payload)) return ack?.(reject('bad-input'));
       try {
         const report = auth.room.engine.applyTurn(auth.seat.color, payload);
+        touchRoom(auth.room);
         broadcastRoomState(io, auth.room);
         emitPublicEvents(io, auth.room, report);
         ack?.(accept({ report }));
@@ -423,6 +476,7 @@ export function createGameServer(options: GameServerOptions = {}): GameServer {
     });
 
     socket.on('resign', (_payload: unknown, ack?: AckCallback) => {
+      if (!allowAction()) return ack?.(reject('rate-limited', 'Too many actions — slow down.'));
       const auth = authenticated();
       if (!auth) return ack?.(reject('not-in-room'));
       try {
@@ -430,6 +484,7 @@ export function createGameServer(options: GameServerOptions = {}): GameServer {
         if (state.phase !== 'playing' || state.status !== 'active') return ack?.(reject('not-playing'));
         cancelBotTimer(auth.room);
         finishByResignation(state, auth.seat.color);
+        touchRoom(auth.room);
         broadcastRoomState(io, auth.room);
         emitToSeats(io, auth.room, 'public_event', {
           kind: 'game-over',
@@ -444,11 +499,13 @@ export function createGameServer(options: GameServerOptions = {}): GameServer {
     });
 
     socket.on('rematch', (_payload: unknown, ack?: AckCallback) => {
+      if (!allowAction()) return ack?.(reject('rate-limited', 'Too many actions — slow down.'));
       const auth = authenticated();
       if (!auth) return ack?.(reject('not-in-room'));
       try {
         const room = auth.room;
         if (room.engine.getState().phase !== 'finished') return ack?.(reject('not-finished'));
+        touchRoom(room);
 
         // A bot always accepts instantly: swap seats, rebuild, restart Phase 0.
         if (room.bot) {
@@ -504,18 +561,35 @@ export function createGameServer(options: GameServerOptions = {}): GameServer {
       }
     });
 
+    socket.on('leave_room', (_payload: unknown, ack?: AckCallback) => {
+      if (!allowAction()) return ack?.(reject('rate-limited', 'Too many actions — slow down.'));
+      const auth = authenticated();
+      if (!auth) return ack?.(accept());
+      const { room, seat } = auth;
+      seat.socketId = null;
+      delete socket.data.roomCode;
+      delete socket.data.color;
+      if (room.bot) cancelBotTimer(room);
+      touchRoom(room);
+      broadcastRoomStatus(io, room);
+      ack?.(accept());
+    });
+
     socket.on('disconnect', () => {
       const room = roomOfSocket();
       if (!room) return;
       const seat = findSeat(room, socket.id);
       if (!seat) return;
       seat.socketId = null;
+      if (room.bot) cancelBotTimer(room);
+      touchRoom(room);
       broadcastRoomStatus(io, room);
     });
   });
 
   const close = (): Promise<void> =>
     new Promise((resolve) => {
+      clearInterval(sweeper);
       for (const room of rooms.values()) cancelBotTimer(room);
       io.close(() => resolve());
     });

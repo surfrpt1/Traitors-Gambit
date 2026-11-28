@@ -234,6 +234,7 @@ export function useGame() {
   );
 
   const leaveRoom = useCallback(() => {
+    void emitAck('leave_room');
     clearSession();
     viewRef.current = null;
     setView(null);
