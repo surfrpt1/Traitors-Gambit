@@ -66,9 +66,65 @@ This game started as a weird early-morning thought scribbled across two notebook
 > cause even in reality those are the only
 > pieces which are truly immune.
 >
-> (ii) ...
-
-*Everything below is what grew out of that blank `(ii)`.*
+> (ii) Bribery needs a cost, otherwise both
+> players just buy the whole board on turn one.
+> So each player gets a secret Gold treasury —
+> completely hidden from the opponent so they
+> can't guess what you bought by watching your
+> balance drop. Start with 5 Gold, earn +1 Gold
+> at the end of every turn, and earn capture
+> bounties (+1 Pawn, +3 Knight/Bishop, +5 Rook,
+> +6 Queen).
+>
+> (iii) Bribe prices scale by piece value:
+> Pawn 3 Gold, Knight or Bishop 7 Gold, Rook 11 Gold.
+> Bribing is a secret action submitted alongside
+> your normal move (max 1 secret action per turn)
+> so your opponent gets zero hint a deal happened.
+> Cap active unrevealed sleepers at 2 per player,
+> add a 1-turn fuse so a piece must survive at least
+> one enemy turn before betraying, and once a traitor
+> flips sides publicly, lock it forever — no ping-pong
+> re-bribing.
+>
+> (iv) To make paranoia kick in from Move 1 instead
+> of waiting several turns to save Gold, add a
+> Pre-Game Mole phase: before Turn 1, both players
+> secretly pick 1 enemy Pawn for 0 Gold (counts
+> toward the 2-sleeper cap).
+> Catch: a bribed Pawn still sitting on its starting
+> home rank (rank 2 or 7) can't activate yet —
+> otherwise someone could flip an enemy Pawn on
+> Turn 1, snipe their Queen, and promote immediately.
+> It stays dormant until its owner moves it off the
+> home rank, and once flipped its forward direction
+> reverses toward its former King.
+>
+> (v) Standard check and checkmate rules have to go —
+> if the game blocks a move because of "check" from
+> a secret traitor, the UI just snitched on the spy.
+> So win by actually capturing the enemy King.
+> To prevent cheap instant assassinations, a traitor
+> cannot capture the King on the exact turn it flips
+> sides — it can threaten the King, giving 1 turn to
+> respond.
+>
+> (vi) Paranoia needs a counter-play: Loyalty Audits.
+> Spend 4 Gold alongside your move to interrogate
+> one of your own non-royal pieces. If it's a traitor,
+> it gets exposed and executed immediately (+2 Gold
+> bonus, announced to both players). If it's loyal,
+> nothing happens — you silently wasted 4 Gold on
+> paranoia and your opponent never even knows.
+>
+> (vii) Clean up the weird chess edge cases:
+> - Castling with a bribed Rook works normally so
+>   castling never leaks a spy.
+> - Promoting a bribed Pawn to Rook, Knight, or Bishop
+>   keeps the spy intact, but promoting to a Queen
+>   triggers Royal Immunity and breaks the bribe.
+> - The 50-move draw clock resets on captures, pawn
+>   pushes, betrayal reveals, and audit executions.
 
 ---
 
