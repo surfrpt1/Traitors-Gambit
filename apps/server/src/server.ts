@@ -8,8 +8,11 @@ import { Server } from 'socket.io';
 import {
   EngineError,
   GameEngine,
+  chooseBotMole,
+  chooseBotTurn,
   createInitialState,
   opposite,
+  type BotDifficulty,
   type Color,
   type GameState,
   type TurnPayload,
@@ -96,6 +99,8 @@ export interface RoomStatus {
   opponentConnected: boolean;
   rematchRequestedByYou: boolean;
   rematchRequestedByOpponent: boolean;
+  isBotGame: boolean;
+  botDifficulty: BotDifficulty | null;
 }
 
 /** Presence/rematch metadata is per-seat because the flags are seat-relative. */
@@ -106,10 +111,12 @@ export function broadcastRoomStatus(io: Server, room: Room): void {
     const opponentSeat = room.seats[opposite(color)];
     const status: RoomStatus = {
       roomCode: room.code,
-      opponentJoined: opponentSeat !== undefined,
-      opponentConnected: opponentSeat?.socketId != null,
+      opponentJoined: room.bot !== undefined || opponentSeat !== undefined,
+      opponentConnected: room.bot !== undefined || opponentSeat?.socketId != null,
       rematchRequestedByYou: room.rematchVotes.has(color),
       rematchRequestedByOpponent: room.rematchVotes.has(opposite(color)),
+      isBotGame: room.bot !== undefined,
+      botDifficulty: room.bot?.difficulty ?? null,
     };
     io.to(seat.socketId).emit('room_status', status);
   }
@@ -130,6 +137,57 @@ function emitPublicEvents(io: Server, room: Room, report: TurnReport): void {
   if (report.gameOver) {
     emitToSeats(io, room, 'public_event', { kind: 'game-over', ply: report.ply, status: report.status });
   }
+}
+
+function cancelBotTimer(room: Room): void {
+  if (room.botTimer !== undefined) {
+    clearTimeout(room.botTimer);
+    room.botTimer = undefined;
+  }
+}
+
+/**
+ * If the virtual seat owes the room an action, schedule exactly one delayed
+ * reply. The bot reads only its sanitized view, same as any client would.
+ */
+export function scheduleBotIfNeeded(io: Server, room: Room): void {
+  const bot = room.bot;
+  if (!bot) return;
+  cancelBotTimer(room);
+
+  const state = room.engine.getState();
+  if (state.phase === 'finished') return;
+  const botMustAct = state.phase === 'mole-selection' ? !state.moles[bot.color] : state.turn === bot.color;
+  if (!botMustAct) return;
+
+  const delay = state.phase === 'mole-selection' ? 350 + Math.random() * 250 : 450 + Math.random() * 350;
+  room.botTimer = setTimeout(() => {
+    room.botTimer = undefined;
+    try {
+      const current = room.engine.getState();
+      if (room.bot?.color !== bot.color || current.phase === 'finished') return;
+
+      if (current.phase === 'mole-selection') {
+        if (current.moles[bot.color]) return;
+        const target = chooseBotMole(room.engine.sanitize(bot.color), bot.difficulty);
+        room.engine.submitMole(bot.color, target);
+        broadcastRoomState(io, room);
+        broadcastRoomStatus(io, room);
+        scheduleBotIfNeeded(io, room);
+        return;
+      }
+
+      if (current.turn !== bot.color) return;
+      const payload = chooseBotTurn(room.engine.sanitize(bot.color), bot.difficulty);
+      const report = room.engine.applyTurn(bot.color, payload);
+      broadcastRoomState(io, room);
+      emitPublicEvents(io, room, report);
+      scheduleBotIfNeeded(io, room);
+    } catch (error) {
+      // A bot bug must never take the room (or the server) down.
+      console.error('[traitors-gambit] bot action failed:', error);
+    }
+  }, delay);
 }
 
 function isTurnPayload(value: unknown): value is TurnPayload {
@@ -240,6 +298,39 @@ export function createGameServer(options: GameServerOptions = {}): GameServer {
       }
     });
 
+    socket.on('create_bot_game', (payload: { color?: unknown; difficulty?: unknown } | undefined, ack?: AckCallback) => {
+      try {
+        const requestedColor = payload?.color === 'black' ? 'black' : payload?.color === 'random' ? 'random' : 'white';
+        const difficulty: BotDifficulty = payload?.difficulty === 'tactical' ? 'tactical' : 'casual';
+        const humanColor: Color = requestedColor === 'random' ? (Math.random() < 0.5 ? 'black' : 'white') : requestedColor;
+        const botColor = opposite(humanColor);
+
+        detachSocket();
+        const room = createRoom(generateRoomCode((candidate) => rooms.has(candidate)));
+        const token = createPlayerToken();
+        room.seats[humanColor] = { color: humanColor, token, socketId: socket.id };
+        room.seats[botColor] = { color: botColor, token: createPlayerToken(), socketId: null };
+        room.bot = { color: botColor, difficulty };
+        rooms.set(room.code, room);
+        socket.data.roomCode = room.code;
+        socket.data.color = humanColor;
+        broadcastRoomStatus(io, room);
+        ack?.(
+          accept({
+            roomCode: room.code,
+            color: humanColor,
+            playerToken: token,
+            state: room.engine.sanitize(humanColor),
+            isBotGame: true,
+            botDifficulty: difficulty,
+          }),
+        );
+        scheduleBotIfNeeded(io, room);
+      } catch (error) {
+        ack?.(failure(error));
+      }
+    });
+
     socket.on('join_room', (payload: { roomCode?: unknown } | undefined, ack?: AckCallback) => {
       try {
         const code = typeof payload?.roomCode === 'string' ? payload.roomCode.trim().toUpperCase() : '';
@@ -310,6 +401,7 @@ export function createGameServer(options: GameServerOptions = {}): GameServer {
         auth.room.engine.submitMole(auth.seat.color, payload.targetPieceId);
         broadcastRoomState(io, auth.room);
         ack?.(accept());
+        scheduleBotIfNeeded(io, auth.room);
       } catch (error) {
         ack?.(failure(error));
       }
@@ -324,6 +416,7 @@ export function createGameServer(options: GameServerOptions = {}): GameServer {
         broadcastRoomState(io, auth.room);
         emitPublicEvents(io, auth.room, report);
         ack?.(accept({ report }));
+        scheduleBotIfNeeded(io, auth.room);
       } catch (error) {
         ack?.(failure(error));
       }
@@ -335,6 +428,7 @@ export function createGameServer(options: GameServerOptions = {}): GameServer {
       try {
         const state = auth.room.engine.getState();
         if (state.phase !== 'playing' || state.status !== 'active') return ack?.(reject('not-playing'));
+        cancelBotTimer(auth.room);
         finishByResignation(state, auth.seat.color);
         broadcastRoomState(io, auth.room);
         emitToSeats(io, auth.room, 'public_event', {
@@ -355,6 +449,31 @@ export function createGameServer(options: GameServerOptions = {}): GameServer {
       try {
         const room = auth.room;
         if (room.engine.getState().phase !== 'finished') return ack?.(reject('not-finished'));
+
+        // A bot always accepts instantly: swap seats, rebuild, restart Phase 0.
+        if (room.bot) {
+          const humanSeat = auth.seat;
+          const botSeat = room.seats[opposite(humanSeat.color)];
+          if (!botSeat) return ack?.(reject('room-not-ready'));
+          cancelBotTimer(room);
+          const humanColor: Color = opposite(humanSeat.color);
+          humanSeat.color = humanColor;
+          botSeat.color = opposite(humanColor);
+          const seats: Partial<Record<Color, Seat>> = {};
+          seats[humanSeat.color] = humanSeat;
+          seats[botSeat.color] = botSeat;
+          room.seats = seats;
+          room.bot = { color: botSeat.color, difficulty: room.bot.difficulty };
+          room.rematchVotes.clear();
+          room.engine = new GameEngine(createInitialState(room.code));
+          socket.data.color = humanColor;
+          broadcastRoomState(io, room);
+          broadcastRoomStatus(io, room);
+          ack?.(accept({ started: true }));
+          scheduleBotIfNeeded(io, room);
+          return;
+        }
+
         const whiteSeat = room.seats.white;
         const blackSeat = room.seats.black;
         if (!whiteSeat || !blackSeat) return ack?.(reject('room-not-ready'));
@@ -397,6 +516,7 @@ export function createGameServer(options: GameServerOptions = {}): GameServer {
 
   const close = (): Promise<void> =>
     new Promise((resolve) => {
+      for (const room of rooms.values()) cancelBotTimer(room);
       io.close(() => resolve());
     });
 

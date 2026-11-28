@@ -42,6 +42,16 @@ export interface TurnAck {
   };
 }
 
+export interface BotAck {
+  ok: true;
+  roomCode: string;
+  color: 'white' | 'black';
+  playerToken: string;
+  state: ClientGameView;
+  isBotGame: true;
+  botDifficulty: 'casual' | 'tactical';
+}
+
 export interface FailAck {
   ok: false;
   code: string;
@@ -54,6 +64,8 @@ export interface RoomStatus {
   opponentConnected: boolean;
   rematchRequestedByYou: boolean;
   rematchRequestedByOpponent: boolean;
+  isBotGame: boolean;
+  botDifficulty: 'casual' | 'tactical' | null;
 }
 
 export interface Tracker {

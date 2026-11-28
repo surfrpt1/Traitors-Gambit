@@ -7,4 +7,6 @@ export { generateMoves, legalMovesForPlayer, hasAnyLegalMove, isActivationReady,
 export { sanitizeStateForPlayer } from './sanitize';
 export { createInitialState, makePiece } from './setup';
 export { createStateFromPosition } from './testkit';
+export { chooseBotMole, chooseBotTurn } from './bot';
+export type { BotDifficulty, RandomSource } from './bot';
 export type { PieceSpec, PositionSpec } from './testkit';

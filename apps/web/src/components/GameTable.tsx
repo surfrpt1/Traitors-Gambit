@@ -64,6 +64,9 @@ export function GameTable({
   const yourColor = view.yourColor;
   const myTurn = view.phase === 'playing' && view.turn === yourColor;
   const finished = view.phase === 'finished';
+  const botGame = status?.isBotGame ?? false;
+  const botLabel = status?.botDifficulty === 'casual' ? 'Casual' : 'Tactical';
+  const botThinking = botGame && view.phase === 'playing' && !myTurn;
 
   useEffect(() => {
     setSelected(null);
@@ -235,7 +238,9 @@ export function GameTable({
       ? 'Phase 0 — mole selection'
       : view.turn === yourColor
         ? 'Your move'
-        : 'Opponent is moving';
+        : botGame
+          ? 'Bot is plotting…'
+          : 'Opponent is moving';
 
   const winnerText = finished
     ? view.winner === null
@@ -252,9 +257,15 @@ export function GameTable({
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="font-display text-lg uppercase tracking-[0.3em] text-parchment/90">Traitor&rsquo;s Gambit</p>
-          <p className="mt-0.5 text-[11px] text-parchment/40">
-            Room <span className="font-mono tracking-widest text-ember">{view.gameId}</span>
-          </p>
+          {botGame ? (
+            <p className="mt-1">
+              <span className="chip border-ember/40 text-ember">VS BOT ({botLabel})</span>
+            </p>
+          ) : (
+            <p className="mt-0.5 text-[11px] text-parchment/40">
+              Room <span className="font-mono tracking-widest text-ember">{view.gameId}</span>
+            </p>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <span className="chip">
@@ -263,7 +274,9 @@ export function GameTable({
             />
             You are {colorLabel(yourColor)}
           </span>
-          <span className={`chip ${myTurn ? 'border-ember/50 text-ember' : ''}`}>{turnText}</span>
+          <span className={`chip ${myTurn ? 'border-ember/50 text-ember' : ''} ${botThinking ? 'animate-pulse' : ''}`}>
+            {turnText}
+          </span>
           <span className="chip" title={connected ? 'Server connection live' : 'Reconnecting to the server'}>
             <span className={`h-2 w-2 rounded-full ${connected ? 'bg-emerald-400' : 'bg-blood'}`} />
             {connected ? 'Online' : 'Reconnecting'}
@@ -318,15 +331,18 @@ export function GameTable({
                         : 'No pawn selected'}
                     </span>
                     <span className="ml-auto text-[11px] text-parchment/40">
-                      Opponent mole: {view.moleLocked.opponent ? 'locked' : 'choosing…'}
+                      {botGame ? 'Bot mole' : 'Opponent mole'}:{' '}
+                      {view.moleLocked.opponent ? 'locked' : 'choosing…'}
                     </span>
                   </div>
                 </>
               ) : (
                 <div className="flex items-center justify-between gap-3">
-                  <p className="text-sm text-ember">Mole locked — waiting for opponent…</p>
+                  <p className="text-sm text-ember">
+                    Mole locked — waiting for {botGame ? 'the bot' : 'opponent'}…
+                  </p>
                   <span className="text-[11px] text-parchment/40">
-                    {view.moleLocked.opponent ? 'Opponent locked' : 'Opponent still choosing'}
+                    {view.moleLocked.opponent ? (botGame ? 'Bot locked' : 'Opponent locked') : botGame ? 'Bot still choosing' : 'Opponent still choosing'}
                   </span>
                 </div>
               )}
@@ -396,12 +412,12 @@ export function GameTable({
                   <button
                     type="button"
                     onClick={() => void rematch()}
-                    disabled={status?.rematchRequestedByYou ?? false}
+                    disabled={!botGame && (status?.rematchRequestedByYou ?? false)}
                     className="btn-ember mt-5 w-full"
                   >
-                    {status?.rematchRequestedByYou ? 'Rematch requested…' : 'Request Rematch'}
+                    {!botGame && status?.rematchRequestedByYou ? 'Rematch requested…' : botGame ? 'Rematch' : 'Request Rematch'}
                   </button>
-                  {status?.rematchRequestedByOpponent && !status.rematchRequestedByYou && (
+                  {!botGame && status?.rematchRequestedByOpponent && !status.rematchRequestedByYou && (
                     <p className="mt-2 text-xs text-ember">Opponent wants a rematch!</p>
                   )}
                   <button type="button" onClick={leaveRoom} className="btn-ghost mt-2 w-full">
@@ -416,7 +432,9 @@ export function GameTable({
             {view.phase === 'playing'
               ? myTurn
                 ? 'Select a piece, then a highlighted square. Stage a secret action first if you wish.'
-                : `Waiting for ${colorLabel(view.turn)} to move.`
+                : botGame
+                  ? 'Bot is plotting…'
+                  : `Waiting for ${colorLabel(view.turn)} to move.`
               : finished
                 ? 'Match finished.'
                 : 'Lock a mole to begin.'}
@@ -425,30 +443,54 @@ export function GameTable({
 
         <aside ref={asideRef} className="panel flex w-full flex-col gap-4 p-4 lg:w-80 lg:shrink-0">
           <section>
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <p className="label">Room</p>
-                <p className="mt-0.5 font-mono text-lg tracking-[0.28em] text-parchment">{view.gameId}</p>
-              </div>
-              <button type="button" onClick={copyCode} className="btn-ghost px-2.5 py-1.5 text-xs">
-                {copied ? 'Copied' : 'Copy'}
-              </button>
-            </div>
-            <div className="mt-2.5 flex flex-wrap gap-1.5">
-              <span className="chip">
-                <span
-                  className={`h-2 w-2 rounded-full ${status?.opponentConnected ? 'bg-emerald-400' : 'bg-blood'}`}
-                />
-                {status === null
-                  ? 'Opponent status unknown'
-                  : status.opponentJoined
-                    ? status.opponentConnected
-                      ? `${colorLabel(opponentWord)} connected`
-                      : `${colorLabel(opponentWord)} disconnected`
-                    : 'Waiting for opponent'}
-              </span>
-              {status?.rematchRequestedByOpponent && <span className="chip text-ember">Rematch offered</span>}
-            </div>
+            {botGame ? (
+              <>
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <p className="label">Match</p>
+                    <p className="mt-1">
+                      <span className="chip border-ember/40 text-ember">VS BOT ({botLabel})</span>
+                    </p>
+                  </div>
+                </div>
+                <div className="mt-2.5 flex flex-wrap gap-1.5">
+                  <span className="chip">
+                    <span
+                      className={`h-2 w-2 rounded-full ${status?.opponentConnected ? 'bg-emerald-400' : 'bg-blood'}`}
+                    />
+                    {status?.opponentConnected ? 'Bot seated' : 'Bot away'}
+                  </span>
+                  {botThinking && <span className="chip animate-pulse text-ember">Bot is plotting…</span>}
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <p className="label">Room</p>
+                    <p className="mt-0.5 font-mono text-lg tracking-[0.28em] text-parchment">{view.gameId}</p>
+                  </div>
+                  <button type="button" onClick={copyCode} className="btn-ghost px-2.5 py-1.5 text-xs">
+                    {copied ? 'Copied' : 'Copy'}
+                  </button>
+                </div>
+                <div className="mt-2.5 flex flex-wrap gap-1.5">
+                  <span className="chip">
+                    <span
+                      className={`h-2 w-2 rounded-full ${status?.opponentConnected ? 'bg-emerald-400' : 'bg-blood'}`}
+                    />
+                    {status === null
+                      ? 'Opponent status unknown'
+                      : status.opponentJoined
+                        ? status.opponentConnected
+                          ? `${colorLabel(opponentWord)} connected`
+                          : `${colorLabel(opponentWord)} disconnected`
+                        : 'Waiting for opponent'}
+                  </span>
+                  {status?.rematchRequestedByOpponent && <span className="chip text-ember">Rematch offered</span>}
+                </div>
+              </>
+            )}
           </section>
 
           <section className="rounded-lg border border-line/80 bg-obsidian/40 p-3">

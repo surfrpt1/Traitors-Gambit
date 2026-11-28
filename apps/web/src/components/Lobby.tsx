@@ -4,10 +4,13 @@ import { SegmentedTabs } from './SegmentedTabs';
 
 interface LobbyProps {
   onCreate: () => Promise<boolean>;
+  onCreateBot: (color: 'white' | 'black' | 'random', difficulty: 'casual' | 'tactical') => Promise<boolean>;
   onJoin: (code: string) => Promise<boolean>;
 }
 
 type LobbyTab = 'play' | 'rules';
+type BotColorChoice = 'white' | 'black' | 'random';
+type BotDifficulty = 'casual' | 'tactical';
 
 const RULES = [
   'The board plays like chess — but some pieces secretly belong to your rival.',
@@ -15,14 +18,22 @@ const RULES = [
   'A sleeper turns on its owner once it has sat two plies off its home rank.',
 ];
 
-export function Lobby({ onCreate, onJoin }: LobbyProps) {
+export function Lobby({ onCreate, onCreateBot, onJoin }: LobbyProps) {
   const [tab, setTab] = useState<LobbyTab>('play');
   const [code, setCode] = useState('');
-  const [busy, setBusy] = useState<'create' | 'join' | null>(null);
+  const [busy, setBusy] = useState<'create' | 'join' | 'bot' | null>(null);
+  const [botColor, setBotColor] = useState<BotColorChoice>('white');
+  const [botDifficulty, setBotDifficulty] = useState<BotDifficulty>('tactical');
 
   const create = async () => {
     setBusy('create');
     await onCreate();
+    setBusy(null);
+  };
+
+  const startBotGame = async () => {
+    setBusy('bot');
+    await onCreateBot(botColor, botDifficulty);
     setBusy(null);
   };
 
@@ -128,6 +139,46 @@ export function Lobby({ onCreate, onJoin }: LobbyProps) {
                 Playtesting tip: open this page in a second tab to play both sides. Each tab keeps its own
                 session, and both survive a refresh.
               </p>
+
+              <div className="space-y-3 border-t border-line/70 pt-4">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="label">Play vs. Bot</p>
+                  <span className="text-[10px] uppercase tracking-[0.2em] text-parchment/30">Solo</span>
+                </div>
+                <p className="text-[11px] leading-relaxed text-parchment/40">
+                  A fair opponent: it only sees the same board you do, and it never cheats with hidden
+                  information.
+                </p>
+
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] text-parchment/50">Your color</span>
+                  <SegmentedTabs
+                    options={[
+                      { value: 'white', label: 'White' },
+                      { value: 'black', label: 'Black' },
+                      { value: 'random', label: 'Random' },
+                    ]}
+                    value={botColor}
+                    onChange={setBotColor}
+                  />
+                </div>
+
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] text-parchment/50">Difficulty</span>
+                  <SegmentedTabs
+                    options={[
+                      { value: 'casual', label: 'Casual' },
+                      { value: 'tactical', label: 'Tactical' },
+                    ]}
+                    value={botDifficulty}
+                    onChange={setBotDifficulty}
+                  />
+                </div>
+
+                <button type="button" onClick={startBotGame} disabled={busy !== null} className="btn-ghost w-full py-2.5">
+                  {busy === 'bot' ? 'Seating your opponent…' : 'Play vs. Bot'}
+                </button>
+              </div>
             </section>
           </div>
         </div>

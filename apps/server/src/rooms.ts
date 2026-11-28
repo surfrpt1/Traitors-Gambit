@@ -1,5 +1,5 @@
 import { randomInt, randomUUID } from 'node:crypto';
-import { GameEngine, createInitialState, type Color } from '@traitors-gambit/engine';
+import { GameEngine, createInitialState, type BotDifficulty, type Color } from '@traitors-gambit/engine';
 
 export const ROOM_CODE_LENGTH = 6;
 
@@ -12,12 +12,20 @@ export interface Seat {
   socketId: string | null;
 }
 
+export interface BotSeat {
+  color: Color;
+  difficulty: BotDifficulty;
+}
+
 export interface Room {
   code: string;
   engine: GameEngine;
   seats: Partial<Record<Color, Seat>>;
   /** Colors that asked for a rematch on the current finished game. */
   rematchVotes: Set<Color>;
+  /** Present only for solo games: the virtual seat and its pending timer. */
+  bot?: BotSeat;
+  botTimer?: ReturnType<typeof setTimeout>;
 }
 
 export function generateRoomCode(taken: (code: string) => boolean): string {

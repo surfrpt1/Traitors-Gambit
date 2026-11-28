@@ -36,7 +36,7 @@ export default function App() {
           notify={game.notify}
         />
       ) : (
-        <Lobby onCreate={game.createRoom} onJoin={game.joinRoom} />
+        <Lobby onCreate={game.createRoom} onCreateBot={game.createBotGame} onJoin={game.joinRoom} />
       )}
       <Toasts toasts={game.toasts} dismiss={game.dismissToast} />
     </>

@@ -17,6 +17,8 @@ export interface RoomStatus {
   opponentConnected: boolean;
   rematchRequestedByYou: boolean;
   rematchRequestedByOpponent: boolean;
+  isBotGame: boolean;
+  botDifficulty: 'casual' | 'tactical' | null;
 }
 
 export interface PublicEvent {
@@ -198,6 +200,22 @@ export function useGame() {
     return true;
   }, [applyView, pushToast]);
 
+  const createBotGame = useCallback(
+    async (color: 'white' | 'black' | 'random', difficulty: 'casual' | 'tactical'): Promise<boolean> => {
+      const ack = await emitAck<CreateAck & { isBotGame?: boolean }>('create_bot_game', { color, difficulty });
+      if (!ack.ok) {
+        pushToast('error', 'Could not start a bot game', describeRejection(ack.code, ack.message));
+        return false;
+      }
+      saveSession({ roomCode: ack.roomCode, playerToken: ack.playerToken });
+      setStatus(null);
+      setLastMove([]);
+      applyView(ack.state);
+      return true;
+    },
+    [applyView, pushToast],
+  );
+
   const joinRoom = useCallback(
     async (roomCode: string): Promise<boolean> => {
       const code = roomCode.trim().toUpperCase();
@@ -279,6 +297,7 @@ export function useGame() {
     flashSquare,
     dismissToast,
     createRoom,
+    createBotGame,
     joinRoom,
     leaveRoom,
     submitMole,
