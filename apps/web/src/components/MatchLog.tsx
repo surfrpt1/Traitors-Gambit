@@ -1,7 +1,9 @@
-import { useEffect, useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import type { ClientLogEntry, LogKind } from '@traitors-gambit/engine';
 
 const PRIVATE_KINDS: ReadonlySet<LogKind> = new Set<LogKind>(['bribe', 'audit-failure']);
+
+const STICK_TO_BOTTOM_PX = 48;
 
 function tone(kind: LogKind): string {
   switch (kind) {
@@ -23,14 +25,28 @@ function tone(kind: LogKind): string {
 }
 
 export function MatchLog({ log }: { log: ClientLogEntry[] }) {
-  const bottomRef = useRef<HTMLDivElement | null>(null);
+  const logContainerRef = useRef<HTMLDivElement | null>(null);
+  const stickToBottom = useRef(true);
 
-  useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  // Keep new dispatches inside the log box. scrollIntoView would also scroll the
+  // page viewport, pulling the board off-screen on stacked layouts.
+  useLayoutEffect(() => {
+    const el = logContainerRef.current;
+    if (el && stickToBottom.current) el.scrollTop = el.scrollHeight;
   }, [log.length]);
 
+  const handleScroll = () => {
+    const el = logContainerRef.current;
+    if (!el) return;
+    stickToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight <= STICK_TO_BOTTOM_PX;
+  };
+
   return (
-    <div className="log-scroll min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-1 text-xs leading-snug">
+    <div
+      ref={logContainerRef}
+      onScroll={handleScroll}
+      className="log-scroll max-h-72 min-h-0 space-y-1.5 overflow-y-auto overscroll-contain pr-1 text-xs leading-snug lg:max-h-[420px] lg:flex-1"
+    >
       {log.length === 0 && <p className="text-parchment/35">No dispatches yet.</p>}
       {log.map((entry, index) => {
         const isPrivate = PRIVATE_KINDS.has(entry.kind);
@@ -50,7 +66,6 @@ export function MatchLog({ log }: { log: ClientLogEntry[] }) {
           </div>
         );
       })}
-      <div ref={bottomRef} />
     </div>
   );
 }

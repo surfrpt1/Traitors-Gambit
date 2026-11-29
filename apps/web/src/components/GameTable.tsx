@@ -58,7 +58,6 @@ export function GameTable({
   const [sidebarTab, setSidebarTab] = useState<'log' | 'rules'>('log');
   const [rulesDrawer, setRulesDrawer] = useState(false);
 
-  const asideRef = useRef<HTMLElement | null>(null);
   const sleeperHintPly = useRef<number>(-1);
 
   const yourColor = view.yourColor;
@@ -223,7 +222,6 @@ export function GameTable({
   const showRules = () => {
     if (window.matchMedia('(min-width: 1024px)').matches) {
       setSidebarTab('rules');
-      asideRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     } else {
       setRulesDrawer(true);
     }
@@ -442,7 +440,7 @@ export function GameTable({
           </p>
         </main>
 
-        <aside ref={asideRef} className="panel flex w-full flex-col gap-4 p-4 lg:w-80 lg:shrink-0">
+        <aside className="panel flex w-full flex-col gap-4 p-4 lg:w-80 lg:shrink-0">
           <section>
             {botGame ? (
               <>
