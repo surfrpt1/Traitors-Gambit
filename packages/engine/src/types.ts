@@ -49,6 +49,19 @@ export interface LogEntry {
   privateTo?: Color;
 }
 
+/** Public summary of the most recently completed move, safe to send to both seats. */
+export interface LastMove {
+  ply: number;
+  actor: Color;
+  from: Square;
+  to: Square;
+  pieceType: PieceType;
+  capturedType: PieceType | null;
+  promotion: PieceType | null;
+  isBetrayal: boolean;
+  isCastle: boolean;
+}
+
 export interface GameState {
   gameId: string;
   phase: GamePhase;
@@ -68,6 +81,7 @@ export interface GameState {
   halfmoveClock: number;
   /** piece id chosen by each player as their pre-game mole. */
   moles: Partial<Record<Color, string>>;
+  lastMove: LastMove | null;
   log: LogEntry[];
 }
 
@@ -141,5 +155,6 @@ export interface ClientGameView {
   halfmoveClock: number;
   moleLocked: { you: boolean; opponent: boolean };
   legalMoves: MoveOption[];
+  lastMove: LastMove | null;
   log: ClientLogEntry[];
 }

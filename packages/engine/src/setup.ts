@@ -45,6 +45,7 @@ export function createInitialState(gameId = 'local'): GameState {
     enPassantTarget: null,
     halfmoveClock: 0,
     moles: {},
+    lastMove: null,
     log: [],
   };
 }

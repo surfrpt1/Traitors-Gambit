@@ -26,7 +26,6 @@ export default function App() {
           view={game.view}
           status={game.status}
           connected={game.connected}
-          lastMove={game.lastMove}
           flashSquare={game.flashSquare}
           submitMole={game.submitMole}
           submitTurn={game.submitTurn}

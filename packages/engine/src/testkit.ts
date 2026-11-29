@@ -1,7 +1,18 @@
 import { parseSquare } from './board';
 import { STARTING_GOLD } from './constants';
 import { makePiece } from './setup';
-import type { CastlingRights, Color, GamePhase, GameState, GameStatus, LogEntry, Piece, PieceType, Square } from './types';
+import type {
+  CastlingRights,
+  Color,
+  GamePhase,
+  GameState,
+  GameStatus,
+  LastMove,
+  LogEntry,
+  Piece,
+  PieceType,
+  Square,
+} from './types';
 
 export interface PieceSpec {
   id?: string;
@@ -29,6 +40,7 @@ export interface PositionSpec {
   enPassantTarget?: Square | string | null;
   halfmoveClock?: number;
   moles?: Partial<Record<Color, string>>;
+  lastMove?: LastMove | null;
   log?: LogEntry[];
   gameId?: string;
 }
@@ -74,6 +86,7 @@ export function createStateFromPosition(spec: PositionSpec): GameState {
     enPassantTarget: spec.enPassantTarget == null ? null : toSquare(spec.enPassantTarget),
     halfmoveClock: spec.halfmoveClock ?? 0,
     moles: spec.moles ?? {},
+    lastMove: spec.lastMove ?? null,
     log: spec.log ?? [],
   };
 }

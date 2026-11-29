@@ -36,11 +36,6 @@ export interface Toast {
   detail?: string;
 }
 
-export interface MoveHighlight {
-  from: number;
-  to: number;
-}
-
 interface CreateAck {
   ok: true;
   roomCode: string;
@@ -71,28 +66,12 @@ interface TurnAck {
 
 type Failed = { ok: false; code: string; message: string };
 
-/**
- * Board diffing keeps "last move" highlights working for both seats without
- * the server having to send move coordinates (which could leak intent).
- */
-function detectLastMove(prev: ClientGameView | null, next: ClientGameView): MoveHighlight[] {
-  if (!prev || (prev.ply === next.ply && prev.phase === next.phase)) return [];
-  const highlights: MoveHighlight[] = [];
-  next.board.forEach((piece, to) => {
-    if (!piece) return;
-    const from = prev.board.findIndex((candidate) => candidate?.id === piece.id);
-    if (from >= 0 && from !== to) highlights.push({ from, to });
-  });
-  return highlights;
-}
-
 export function useGame() {
   const [view, setView] = useState<ClientGameView | null>(null);
   const [status, setStatus] = useState<RoomStatus | null>(null);
   const [connected, setConnected] = useState(socket.connected);
   const [ready, setReady] = useState(false);
   const [toasts, setToasts] = useState<Toast[]>([]);
-  const [lastMove, setLastMove] = useState<MoveHighlight[]>([]);
   const [flashSquare, setFlashSquare] = useState<number | null>(null);
 
   const viewRef = useRef<ClientGameView | null>(null);
@@ -112,9 +91,7 @@ export function useGame() {
   }, []);
 
   const applyView = useCallback((next: ClientGameView) => {
-    const prev = viewRef.current;
     viewRef.current = next;
-    setLastMove(detectLastMove(prev, next));
     setView(next);
   }, []);
 
@@ -195,7 +172,6 @@ export function useGame() {
     }
     saveSession({ roomCode: ack.roomCode, playerToken: ack.playerToken });
     setStatus(null);
-    setLastMove([]);
     applyView(ack.state);
     return true;
   }, [applyView, pushToast]);
@@ -209,7 +185,6 @@ export function useGame() {
       }
       saveSession({ roomCode: ack.roomCode, playerToken: ack.playerToken });
       setStatus(null);
-      setLastMove([]);
       applyView(ack.state);
       return true;
     },
@@ -226,7 +201,6 @@ export function useGame() {
       }
       saveSession({ roomCode: ack.roomCode, playerToken: ack.playerToken });
       setStatus(null);
-      setLastMove([]);
       applyView(ack.state);
       return true;
     },
@@ -239,7 +213,6 @@ export function useGame() {
     viewRef.current = null;
     setView(null);
     setStatus(null);
-    setLastMove([]);
     setFlashSquare(null);
   }, []);
 
@@ -294,7 +267,6 @@ export function useGame() {
     status,
     connected,
     toasts,
-    lastMove,
     flashSquare,
     dismissToast,
     createRoom,

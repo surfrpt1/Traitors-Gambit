@@ -10,7 +10,7 @@ import {
   type SecretAction,
 } from '@traitors-gambit/engine';
 import { colorLabel, pieceName, statusText } from '../format';
-import type { MoveHighlight, RoomStatus } from '../useGame';
+import type { RoomStatus } from '../useGame';
 import { Board } from './Board';
 import { MatchLog } from './MatchLog';
 import { PromotionModal } from './PromotionModal';
@@ -21,7 +21,6 @@ interface GameTableProps {
   view: ClientGameView;
   status: RoomStatus | null;
   connected: boolean;
-  lastMove: MoveHighlight[];
   flashSquare: number | null;
   submitMole: (pieceId: string) => Promise<boolean>;
   submitTurn: (
@@ -38,7 +37,6 @@ export function GameTable({
   view,
   status,
   connected,
-  lastMove,
   flashSquare,
   submitMole,
   submitTurn,
@@ -391,7 +389,7 @@ export function GameTable({
               modeTargets={modeTargets}
               stagedSquare={stagedSquare >= 0 ? stagedSquare : null}
               moleSquare={moleSquare >= 0 ? moleSquare : null}
-              lastMove={new Set(lastMove.flatMap((move) => [move.from, move.to]))}
+              lastMove={view.lastMove}
               flashSquare={flashSquare}
               onSquare={handleSquare}
             />
@@ -426,6 +424,21 @@ export function GameTable({
               </div>
             )}
           </div>
+
+          {view.lastMove && (
+            <p className="text-[11px] text-parchment/55">
+              Last move:{' '}
+              <span className={view.lastMove.isBetrayal ? 'font-medium text-blood' : 'font-medium text-ember'}>
+                {colorLabel(view.lastMove.actor)} {pieceName(view.lastMove.pieceType)}{' '}
+                {squareName(view.lastMove.from)}
+                {view.lastMove.capturedType ? '×' : '–'}
+                {squareName(view.lastMove.to)}
+                {view.lastMove.promotion ? ` = ${pieceName(view.lastMove.promotion)}` : ''}
+              </span>
+              {view.lastMove.isCastle && <span className="text-parchment/35"> · castling</span>}
+              {view.lastMove.isBetrayal && <span className="text-blood/80"> · betrayal</span>}
+            </p>
+          )}
 
           <p className="text-[11px] text-parchment/35">
             {view.phase === 'playing'

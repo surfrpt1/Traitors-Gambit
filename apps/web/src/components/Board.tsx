@@ -1,5 +1,12 @@
 import { Fragment } from 'react';
-import { FILES, squareIndex, squareName, type ClientGameView, type ClientPiece } from '@traitors-gambit/engine';
+import {
+  FILES,
+  squareIndex,
+  squareName,
+  type ClientGameView,
+  type ClientPiece,
+  type LastMove,
+} from '@traitors-gambit/engine';
 import { SpyBadge, TraitorBadge } from './Badges';
 import { PieceGlyph } from './PieceGlyph';
 
@@ -11,7 +18,7 @@ interface BoardProps {
   modeTargets: ReadonlySet<number>;
   stagedSquare: number | null;
   moleSquare: number | null;
-  lastMove: ReadonlySet<number>;
+  lastMove: LastMove | null;
   flashSquare: number | null;
   onSquare: (square: number) => void;
 }
@@ -66,6 +73,9 @@ export function Board({
               const isMoleCandidate =
                 molePhase && piece !== null && piece.type === 'pawn' && piece.apparentColor !== view.yourColor;
               const isModeTarget = modeTargets.has(square);
+              const isLastFrom = lastMove !== null && lastMove.from === square;
+              const isLastTo = lastMove !== null && lastMove.to === square;
+              const lastMoveCapture = lastMove !== null && lastMove.to === square && lastMove.capturedType !== null;
               const classes = [
                 'relative flex aspect-square flex-1 items-center justify-center',
                 'transition-[filter] duration-150 hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ember',
@@ -80,7 +90,16 @@ export function Board({
                   className={classes.join(' ')}
                   aria-label={`${squareName(square)}${piece ? `, ${pieceLabel(piece)}` : ''}`}
                 >
-                  {lastMove.has(square) && <span className="absolute inset-0 bg-ember/20" />}
+                  {isLastFrom && (
+                    <span className="pointer-events-none absolute inset-0 border-2 border-dashed border-ember/70 bg-ember/10" />
+                  )}
+                  {isLastTo && (
+                    <span
+                      className={`pointer-events-none absolute inset-0 ring-2 ring-inset ${
+                        lastMoveCapture ? 'bg-blood/25 ring-blood/80' : 'bg-ember/25 ring-ember'
+                      }`}
+                    />
+                  )}
                   {isMoleCandidate && <span className="absolute inset-0 bg-ember/15" />}
                   {square === stagedSquare && <span className="absolute inset-0 bg-ember/15" />}
 

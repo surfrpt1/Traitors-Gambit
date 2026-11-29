@@ -295,6 +295,18 @@ function resolveTurn(state: GameState, color: Color, payload: TurnPayload): Turn
 
   const { captured, wasCastle } = performMove(state, color, from, to, option.promotion, activation);
 
+  state.lastMove = {
+    ply: report.ply,
+    actor: color,
+    from,
+    to,
+    pieceType: mover.type,
+    capturedType: captured?.type ?? null,
+    promotion: option.promotion ?? null,
+    isBetrayal: activation,
+    isCastle: wasCastle,
+  };
+
   if (captured) {
     report.capturedPieceId = captured.id;
     addGold(state, color, CAPTURE_BOUNTY[captured.type]);

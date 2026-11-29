@@ -52,6 +52,7 @@ export function sanitizeStateForPlayer(state: GameState, playerColor: Color): Cl
       opponent: Boolean(state.moles[opponent]),
     },
     legalMoves: legalMovesForPlayer(state, playerColor),
+    lastMove: state.lastMove ? { ...state.lastMove } : null,
     log: state.log
       .filter((entry) => entry.visibility === 'public' || entry.privateTo === playerColor)
       .map((entry) => ({ ply: entry.ply, kind: entry.kind, actor: entry.actor, text: entry.text })),
