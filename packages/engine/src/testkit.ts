@@ -1,4 +1,5 @@
 import { parseSquare } from './board';
+import { STARTING_GOLD } from './constants';
 import { makePiece } from './setup';
 import type { CastlingRights, Color, GamePhase, GameState, GameStatus, LogEntry, Piece, PieceType, Square } from './types';
 
@@ -20,6 +21,7 @@ export interface PositionSpec {
   /** Ply of the turn about to be played. */
   ply?: number;
   gold?: Partial<Record<Color, number>>;
+  paidBribesUsed?: Partial<Record<Color, number>>;
   castling?: Partial<Record<Color, Partial<CastlingRights>>>;
   phase?: GamePhase;
   status?: GameStatus;
@@ -63,7 +65,8 @@ export function createStateFromPosition(spec: PositionSpec): GameState {
     board,
     turn: spec.turn ?? 'white',
     ply: spec.ply ?? 1,
-    gold: { white: 5, black: 5, ...spec.gold },
+    gold: { white: STARTING_GOLD, black: STARTING_GOLD, ...spec.gold },
+    paidBribesUsed: { white: 0, black: 0, ...spec.paidBribesUsed },
     castling: {
       white: { kingSide: true, queenSide: true, ...spec.castling?.white },
       black: { kingSide: true, queenSide: true, ...spec.castling?.black },

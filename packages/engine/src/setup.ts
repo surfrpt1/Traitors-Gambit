@@ -37,6 +37,7 @@ export function createInitialState(gameId = 'local'): GameState {
     turn: 'white',
     ply: 0,
     gold: { white: STARTING_GOLD, black: STARTING_GOLD },
+    paidBribesUsed: { white: 0, black: 0 },
     castling: {
       white: { kingSide: true, queenSide: true },
       black: { kingSide: true, queenSide: true },

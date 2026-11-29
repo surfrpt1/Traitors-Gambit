@@ -2,6 +2,7 @@
   "name": "@traitors-gambit/server",
   "version": "0.1.0",
   "private": true,
+  "license": "UNLICENSED",
   "type": "module",
   "main": "./src/index.ts",
   "exports": {

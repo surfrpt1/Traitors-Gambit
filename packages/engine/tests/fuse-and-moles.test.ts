@@ -48,7 +48,7 @@ describe('phase 0 moles', () => {
     engine.submitMole('black', idAt(engine, 'g2'));
     expect(engine.getState().phase).toBe('playing');
     expect(engine.getState().ply).toBe(1);
-    expect(engine.getState().gold).toEqual({ white: 5, black: 5 });
+    expect(engine.getState().gold).toEqual({ white: 6, black: 6 });
 
     // White turn 1: normal move plus a bribe of Black's a7 pawn.
     engine.applyTurn('white', {
@@ -89,7 +89,7 @@ describe('phase 0 moles', () => {
     expect(() => engine.applyTurn('white', { move: { from: sq('e2'), to: sq('e4') } })).toThrow(/not-playing/);
 
     engine.submitMole('black', whitePawn.id);
-    expect(engine.getState().gold).toEqual({ white: 5, black: 5 });
+    expect(engine.getState().gold).toEqual({ white: 6, black: 6 });
     expect(engine.getState().status).toBe('active');
     expect(() => engine.submitMole('black', whitePawn.id)).toThrow(/not-mole-phase/);
   });

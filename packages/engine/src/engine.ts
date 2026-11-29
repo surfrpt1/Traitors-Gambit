@@ -5,6 +5,8 @@ import {
   BRIBE_COST,
   CAPTURE_BOUNTY,
   FIFTY_MOVE_PLIES,
+  MAX_GOLD,
+  MAX_PAID_BRIBES,
   SLEEPER_CAP,
   TURN_INCOME,
 } from './constants';
@@ -54,6 +56,10 @@ function pushLog(
 
 function article(type: PieceType): string {
   return type === 'bishop' ? 'a bishop' : `a ${type}`;
+}
+
+function addGold(state: GameState, color: Color, amount: number): void {
+  state.gold[color] = Math.min(MAX_GOLD, state.gold[color] + amount);
 }
 
 interface MoveOutcome {
@@ -165,6 +171,7 @@ function resolveSecretAction(
     if (piece.type === 'king' || piece.type === 'queen') throw new EngineError('royal-immunity');
     if (piece.isRevealed || !piece.canBeBribed) throw new EngineError('not-bribable');
     if (piece.trueOwner !== piece.apparentColor) throw new EngineError('already-compromised');
+    if (state.paidBribesUsed[color] >= MAX_PAID_BRIBES) throw new EngineError('bribe-limit');
 
     const cost = BRIBE_COST[piece.type];
     if (cost === null) throw new EngineError('royal-immunity');
@@ -172,6 +179,7 @@ function resolveSecretAction(
     if (countSleepers(state, color) >= SLEEPER_CAP) throw new EngineError('sleeper-cap');
 
     state.gold[color] -= cost;
+    state.paidBribesUsed[color] += 1;
     piece.trueOwner = color;
     piece.bribedOnTurn = state.ply;
     report.bribeSucceeded = true;
@@ -193,7 +201,7 @@ function resolveSecretAction(
   state.gold[color] -= AUDIT_COST;
 
   if (piece.trueOwner !== color) {
-    state.gold[color] += AUDIT_REWARD;
+    addGold(state, color, AUDIT_REWARD);
     state.board[square] = null;
     revokeCornerRights(state, square);
     state.halfmoveClock = 0;
@@ -201,7 +209,7 @@ function resolveSecretAction(
     pushLog(state, {
       kind: 'audit-success',
       actor: color,
-      text: `${colorName(color)}'s loyalty audit exposed and executed a traitor on ${squareName(square)}`,
+      text: `${colorName(color)}'s loyalty audit exposed and executed a traitor on ${squareName(square)} and confiscated ${AUDIT_REWARD} gold`,
       visibility: 'public',
     });
   } else {
@@ -289,7 +297,7 @@ function resolveTurn(state: GameState, color: Color, payload: TurnPayload): Turn
 
   if (captured) {
     report.capturedPieceId = captured.id;
-    state.gold[color] += CAPTURE_BOUNTY[captured.type];
+    addGold(state, color, CAPTURE_BOUNTY[captured.type]);
   }
 
   const moveDescription = wasCastle
@@ -329,7 +337,7 @@ function resolveTurn(state: GameState, color: Color, payload: TurnPayload): Turn
     resolveSecretAction(state, color, payload.secretAction, report);
   }
 
-  state.gold[color] += TURN_INCOME;
+  if (TURN_INCOME > 0) addGold(state, color, TURN_INCOME);
 
   state.turn = opposite(color);
   state.ply += 1;

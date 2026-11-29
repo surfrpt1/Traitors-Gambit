@@ -56,6 +56,13 @@ export function Board({
               const dark = (file + rank) % 2 === 0;
               const isTarget = targets.has(square);
               const isCapture = isTarget && piece !== null;
+              // A legal capture of the enemy King ends the match instantly.
+              const isKingCapture =
+                isCapture &&
+                piece !== null &&
+                piece.type === 'king' &&
+                piece.apparentColor !== view.yourColor &&
+                !piece.secretlyOwned;
               const isMoleCandidate =
                 molePhase && piece !== null && piece.type === 'pawn' && piece.apparentColor !== view.yourColor;
               const isModeTarget = modeTargets.has(square);
@@ -90,8 +97,14 @@ export function Board({
                   {isTarget && !isCapture && (
                     <span className="pointer-events-none absolute h-[26%] w-[26%] rounded-full bg-obsidian/35" />
                   )}
-                  {isCapture && (
+                  {isCapture && !isKingCapture && (
                     <span className="pointer-events-none absolute inset-[6%] rounded-full border-[3px] border-blood/70" />
+                  )}
+                  {isKingCapture && (
+                    <span
+                      className="pointer-events-none absolute inset-[2%] z-20 animate-pulse rounded-full border-4 border-blood"
+                      title="Capture the King — wins the match"
+                    />
                   )}
 
                   {piece && (

@@ -76,7 +76,7 @@ describe('full match over sockets', () => {
 
     const blackAfterBribe = await waitForState(blackEvents, (view) => view.ply === 2);
     // Black's payload carries no bribe, no opponent gold, no spy marker.
-    expect(blackAfterBribe.yourGold).toBe(5);
+    expect(blackAfterBribe.yourGold).toBe(6);
     expect('gold' in blackAfterBribe).toBe(false);
     expect(blackAfterBribe.log.some((entry) => entry.kind === 'bribe')).toBe(false);
     expect(JSON.stringify(blackAfterBribe.log)).not.toContain('Bribed');

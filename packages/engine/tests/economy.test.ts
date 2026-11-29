@@ -3,17 +3,19 @@ import { GameEngine, countSleepers, createInitialState } from '../src';
 import { engineFrom, idAt, pieceAt, sq } from './helpers';
 
 describe('economy', () => {
-  it('sets starting gold to 5 and a mole costs nothing', () => {
+  it('sets starting gold to 6 and a mole costs nothing', () => {
     const engine = new GameEngine(createInitialState('economy-start'));
-    expect(engine.getState().gold).toEqual({ white: 5, black: 5 });
+    expect(engine.getState().gold).toEqual({ white: 6, black: 6 });
+    expect(engine.getState().paidBribesUsed).toEqual({ white: 0, black: 0 });
     engine.submitMole('white', idAt(engine, 'b7'));
     engine.submitMole('black', idAt(engine, 'g2'));
-    expect(engine.getState().gold).toEqual({ white: 5, black: 5 });
+    expect(engine.getState().gold).toEqual({ white: 6, black: 6 });
+    expect(engine.getState().paidBribesUsed).toEqual({ white: 0, black: 0 });
     expect(countSleepers(engine.getState(), 'white')).toBe(1);
     expect(countSleepers(engine.getState(), 'black')).toBe(1);
   });
 
-  it('pays +1 income at the end of a turn', () => {
+  it('awards no passive income for a normal move', () => {
     const engine = engineFrom({
       pieces: [
         { id: 'wk', square: 'e1', type: 'king', color: 'white' },
@@ -23,12 +25,12 @@ describe('economy', () => {
       ],
       turn: 'white',
       ply: 1,
-      gold: { white: 5, black: 5 },
+      gold: { white: 6, black: 6 },
     });
     const report = engine.applyTurn('white', { move: { from: sq('a2'), to: sq('a3') } });
     expect(report.ply).toBe(1); // the ply just played, not the next one
     expect(engine.getState().gold.white).toBe(6);
-    expect(engine.getState().gold.black).toBe(5);
+    expect(engine.getState().gold.black).toBe(6);
   });
 
   it('pays capture bounties by piece type', () => {
@@ -42,14 +44,30 @@ describe('economy', () => {
       ],
       turn: 'white',
       ply: 3,
-      gold: { white: 5, black: 5 },
+      gold: { white: 6, black: 6 },
     });
     engine.applyTurn('white', { move: { from: sq('d4'), to: sq('e5') } });
     expect(pieceAt(engine, 'e5')?.apparentColor).toBe('white');
-    expect(engine.getState().gold.white).toBe(9); // 5 + 3 bounty + 1 income
+    expect(engine.getState().gold.white).toBe(9); // 6 + 3 bounty, no passive income
   });
 
-  it('charges the bribe cost and records the ply', () => {
+  it('clamps capture bounties at the 15-gold treasury cap', () => {
+    const engine = engineFrom({
+      pieces: [
+        { id: 'wk', square: 'e1', type: 'king', color: 'white' },
+        { id: 'bk', square: 'e8', type: 'king', color: 'black' },
+        { id: 'wp', square: 'd4', type: 'pawn', color: 'white' },
+        { id: 'bn', square: 'e5', type: 'knight', color: 'black' },
+      ],
+      turn: 'white',
+      ply: 3,
+      gold: { white: 14, black: 6 },
+    });
+    engine.applyTurn('white', { move: { from: sq('d4'), to: sq('e5') } });
+    expect(engine.getState().gold.white).toBe(15); // 14 + 3 capped at 15
+  });
+
+  it('charges the bribe cost, records the ply and the paid-bribe slot', () => {
     const engine = engineFrom({
       pieces: [
         { id: 'wk', square: 'e1', type: 'king', color: 'white' },
@@ -59,7 +77,7 @@ describe('economy', () => {
       ],
       turn: 'white',
       ply: 3,
-      gold: { white: 6, black: 5 },
+      gold: { white: 6, black: 6 },
     });
     engine.applyTurn('white', {
       move: { from: sq('a2'), to: sq('a3') },
@@ -69,7 +87,8 @@ describe('economy', () => {
     expect(target?.trueOwner).toBe('white');
     expect(target?.bribedOnTurn).toBe(3);
     expect(target?.isRevealed).toBe(false);
-    expect(engine.getState().gold.white).toBe(4); // 6 - 3 + 1
+    expect(engine.getState().gold.white).toBe(3); // 6 - 3, no income
+    expect(engine.getState().paidBribesUsed.white).toBe(1);
   });
 
   it('lets a capture bounty fund a bribe in the same turn', () => {
@@ -84,17 +103,17 @@ describe('economy', () => {
       ],
       turn: 'white',
       ply: 3,
-      gold: { white: 4, black: 5 },
+      gold: { white: 4, black: 6 },
     });
     engine.applyTurn('white', {
       move: { from: sq('d4'), to: sq('e5') },
       secretAction: { type: 'BRIBE', targetPieceId: 'bb' },
     });
     expect(pieceAt(engine, 'c8')?.trueOwner).toBe('white');
-    expect(engine.getState().gold.white).toBe(1); // 4 + 3 - 7 + 1
+    expect(engine.getState().gold.white).toBe(0); // 4 + 3 - 7
   });
 
-  it('rejects unaffordable bribes atomically', () => {
+  it('rejects unaffordable bribes atomically without burning a bribe slot', () => {
     const engine = engineFrom({
       pieces: [
         { id: 'wk', square: 'e1', type: 'king', color: 'white' },
@@ -104,7 +123,7 @@ describe('economy', () => {
       ],
       turn: 'white',
       ply: 3,
-      gold: { white: 5, black: 5 },
+      gold: { white: 5, black: 6 },
     });
     expect(() =>
       engine.applyTurn('white', {
@@ -113,6 +132,7 @@ describe('economy', () => {
       }),
     ).toThrow(/insufficient-gold/);
     expect(engine.getState().gold.white).toBe(5);
+    expect(engine.getState().paidBribesUsed.white).toBe(0);
     expect(engine.getState().ply).toBe(3);
     expect(pieceAt(engine, 'a2')?.type).toBe('pawn');
     expect(pieceAt(engine, 'a8')?.trueOwner).toBe('black');
@@ -141,6 +161,67 @@ describe('economy', () => {
     ).toThrow(/sleeper-cap/);
     expect(engine.getState().gold.white).toBe(20);
     expect(pieceAt(engine, 'h7')?.trueOwner).toBe('black');
+  });
+
+  it('allows exactly 3 paid bribes per match', () => {
+    const engine = engineFrom({
+      pieces: [
+        { id: 'wk', square: 'e1', type: 'king', color: 'white' },
+        { id: 'bk', square: 'e8', type: 'king', color: 'black' },
+        { id: 'wp', square: 'a2', type: 'pawn', color: 'white' },
+        { id: 'bp', square: 'd5', type: 'pawn', color: 'black' },
+      ],
+      turn: 'white',
+      ply: 3,
+      gold: { white: 12, black: 6 },
+      paidBribesUsed: { white: 2 },
+    });
+    engine.applyTurn('white', {
+      move: { from: sq('a2'), to: sq('a3') },
+      secretAction: { type: 'BRIBE', targetPieceId: 'bp' },
+    });
+    expect(engine.getState().paidBribesUsed.white).toBe(3);
+    expect(pieceAt(engine, 'd5')?.trueOwner).toBe('white');
+  });
+
+  it('rejects a 4th paid bribe with bribe-limit even when gold and sleeper room remain', () => {
+    const engine = engineFrom({
+      pieces: [
+        { id: 'wk', square: 'e1', type: 'king', color: 'white' },
+        { id: 'bk', square: 'e8', type: 'king', color: 'black' },
+        { id: 'wp', square: 'a2', type: 'pawn', color: 'white' },
+        { id: 'bp', square: 'd5', type: 'pawn', color: 'black' },
+        { id: 'br', square: 'a8', type: 'rook', color: 'black' },
+      ],
+      turn: 'white',
+      ply: 3,
+      gold: { white: 15, black: 6 },
+      paidBribesUsed: { white: 3 },
+    });
+    expect(() =>
+      engine.applyTurn('white', {
+        move: { from: sq('a2'), to: sq('a3') },
+        secretAction: { type: 'BRIBE', targetPieceId: 'br' },
+      }),
+    ).toThrow(/bribe-limit/);
+    expect(engine.getState().gold.white).toBe(15);
+    expect(engine.getState().paidBribesUsed.white).toBe(3);
+    expect(engine.getState().ply).toBe(3);
+    expect(pieceAt(engine, 'a8')?.trueOwner).toBe('black');
+  });
+
+  it('does not count the free Phase 0 mole against the 3 paid bribes', () => {
+    const engine = new GameEngine(createInitialState('mole-bribe-slot'));
+    engine.submitMole('white', idAt(engine, 'b7'));
+    engine.submitMole('black', idAt(engine, 'g2'));
+    expect(engine.getState().paidBribesUsed.white).toBe(0);
+
+    engine.applyTurn('white', {
+      move: { from: sq('e2'), to: sq('e4') },
+      secretAction: { type: 'BRIBE', targetPieceId: idAt(engine, 'a7') },
+    });
+    expect(engine.getState().paidBribesUsed.white).toBe(1);
+    expect(countSleepers(engine.getState(), 'white')).toBe(2);
   });
 
   it('refuses to bribe royalty', () => {

@@ -229,7 +229,8 @@ export function GameTable({
     }
   };
 
-  const canStageBribe = myTurn && !staged && view.yourGold >= 3;
+  const bribesLeft = view.maxPaidBribes - view.yourPaidBribesUsed;
+  const canStageBribe = myTurn && !staged && view.yourGold >= 3 && bribesLeft > 0;
   const canStageAudit = myTurn && !staged && view.yourGold >= AUDIT_COST;
 
   const turnText = finished
@@ -495,30 +496,27 @@ export function GameTable({
 
           <section className="rounded-lg border border-line/80 bg-obsidian/40 p-3">
             <p className="label">Private treasury</p>
-            <div className="mt-2 flex items-end justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-ember/15 text-ember">
-                  <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" aria-hidden="true">
-                    <circle cx="8" cy="8" r="6" stroke="currentColor" strokeWidth="1.4" />
-                    <path d="M8 4.6v6.8M6 6h3.1a1.4 1.4 0 0 1 0 2.8H6.6a1.4 1.4 0 0 0 0 2.8H10" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
-                  </svg>
-                </span>
-                <span className="font-display text-2xl leading-none text-parchment">{view.yourGold}</span>
-                <span className="pb-0.5 text-[11px] text-parchment/40">gold</span>
+            <div className="mt-2 grid grid-cols-3 gap-2">
+              <div>
+                <p className="text-[10px] uppercase tracking-[0.18em] text-parchment/40">Gold</p>
+                <p className="mt-1 font-display text-xl leading-none text-parchment">
+                  {view.yourGold}
+                  <span className="ml-0.5 font-sans text-[11px] text-parchment/40">/ {view.maxGold}</span>
+                </p>
               </div>
-              <div className="text-right">
+              <div>
                 <p className="text-[10px] uppercase tracking-[0.18em] text-parchment/40">Sleepers</p>
-                <div className="mt-1 flex items-center justify-end gap-1">
-                  {Array.from({ length: view.sleeperCap }, (_, index) => (
-                    <span
-                      key={index}
-                      className={`h-2.5 w-2.5 rounded-full ${index < view.yourSleeperCount ? 'bg-ember' : 'bg-line'}`}
-                    />
-                  ))}
-                  <span className="ml-1 text-[11px] text-parchment/50">
-                    {view.yourSleeperCount}/{view.sleeperCap}
-                  </span>
-                </div>
+                <p className="mt-1 font-display text-xl leading-none text-parchment">
+                  {view.yourSleeperCount}
+                  <span className="ml-0.5 font-sans text-[11px] text-parchment/40">/ {view.sleeperCap}</span>
+                </p>
+              </div>
+              <div>
+                <p className="text-[10px] uppercase tracking-[0.18em] text-parchment/40">Bribes left</p>
+                <p className="mt-1 font-display text-xl leading-none text-parchment">
+                  {view.maxPaidBribes - view.yourPaidBribesUsed}
+                  <span className="ml-0.5 font-sans text-[11px] text-parchment/40">/ {view.maxPaidBribes}</span>
+                </p>
               </div>
             </div>
           </section>
@@ -537,10 +535,14 @@ export function GameTable({
             >
               <span className="flex items-center justify-between">
                 <span className="text-sm font-medium text-parchment">Stage Bribe</span>
-                <span className="text-[11px] text-ember/80">{staged ? '1 staged' : 'from 3g'}</span>
+                <span className="text-[11px] text-ember/80">
+                  {staged ? '1 staged' : bribesLeft > 0 ? `${bribesLeft} left` : 'No bribes left'}
+                </span>
               </span>
               <span className="mt-0.5 block text-[10px] text-parchment/40">
-                Pawn 3g · Knight/Bishop 7g · Rook 11g — royal pieces are immune
+                {bribesLeft > 0
+                  ? `Pawn 3g · Knight/Bishop 7g · Rook 11g — max ${view.maxPaidBribes} paid bribes (mole is free)`
+                  : `All ${view.maxPaidBribes} paid bribes have been used this match`}
               </span>
             </button>
             <button
@@ -558,7 +560,7 @@ export function GameTable({
                 <span className="text-[11px] text-ember/80">{AUDIT_COST}g</span>
               </span>
               <span className="mt-0.5 block text-[10px] text-parchment/40">
-                Inspect one of your pieces — a traitor is executed, loyalty refunds 2g
+                Inspect one of your pieces — traitors are executed (+6g confiscated); loyal wastes 4g
               </span>
             </button>
             <p className="text-[10px] leading-snug text-parchment/35">
@@ -651,6 +653,10 @@ export function GameTable({
           onCancel={() => setPromotion(null)}
         />
       )}
+
+      <footer className="mt-auto pt-2 text-center text-[10px] tracking-wide text-parchment/30">
+        &copy; 2026 Surendra Saran &middot; Traitor&rsquo;s Gambit &middot; All Rights Reserved
+      </footer>
     </div>
   );
 }

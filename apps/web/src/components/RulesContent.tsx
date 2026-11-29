@@ -5,6 +5,8 @@ import {
   BRIBE_COST,
   CAPTURE_BOUNTY,
   FIFTY_MOVE_PLIES,
+  MAX_GOLD,
+  MAX_PAID_BRIBES,
   SLEEPER_CAP,
   STARTING_GOLD,
   TURN_INCOME,
@@ -214,8 +216,15 @@ export function RulesContent({ density = 'page', initialOpen = [1], className = 
               capture bounty can pay for a bribe on that very turn.
             </li>
             <li>
-              <span className="font-mono text-ember">+{TURN_INCOME}g</span> turn income is added at the end of
-              your turn.
+              <span className="font-mono text-ember">
+                {TURN_INCOME > 0 ? `+${TURN_INCOME}g` : 'No passive income'}
+              </span>{' '}
+              — gold is capture-driven: bounties for captures and confiscated assets from a successful audit.
+            </li>
+            <li>
+              Each player may fund at most{' '}
+              <span className="font-mono text-ember">{MAX_PAID_BRIBES}</span> paid bribes per match; the free
+              Phase 0 mole does not count against that limit.
             </li>
           </ul>
         </>,
@@ -230,7 +239,12 @@ export function RulesContent({ density = 'page', initialOpen = [1], className = 
               <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-parchment/40">Treasury</p>
               <dl className="mt-1.5 text-xs">
                 <Stat label="Starting gold" value={`${STARTING_GOLD}g`} />
-                <Stat label="Turn income" value={`+${TURN_INCOME}g / turn`} />
+                <Stat label="Treasury cap" value={`${MAX_GOLD}g`} />
+                <Stat
+                  label="Passive income"
+                  value={TURN_INCOME > 0 ? `+${TURN_INCOME}g / turn` : 'None — capture-driven'}
+                />
+                <Stat label="Paid bribes / match" value={`${MAX_PAID_BRIBES} + 1 free mole`} />
                 <Stat label="Sleeper cap" value={`${SLEEPER_CAP} unrevealed`} />
               </dl>
             </div>
@@ -267,9 +281,11 @@ export function RulesContent({ density = 'page', initialOpen = [1], className = 
               </p>
               <p className="mt-1.5 text-xs leading-relaxed text-parchment/60">
                 <span className="font-medium text-parchment/85">Traitor found:</span> the piece is executed
-                immediately and you recover{' '}
-                <span className="font-mono text-ember">+{AUDIT_REWARD}g</span>; the execution is publicly
-                announced.
+                immediately, its assets are confiscated for{' '}
+                <span className="font-mono text-ember">+{AUDIT_REWARD}g</span>, and the execution is publicly
+                announced. Net gain:{' '}
+                <span className="font-mono text-ember">+{AUDIT_REWARD - AUDIT_COST}g</span> after the audit fee
+                (treasury capped at {MAX_GOLD}g).
               </p>
               <p className="mt-1.5 text-xs leading-relaxed text-parchment/60">
                 <span className="font-medium text-parchment/85">Loyal:</span> the {AUDIT_COST}g is spent

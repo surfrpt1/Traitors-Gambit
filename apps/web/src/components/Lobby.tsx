@@ -212,6 +212,10 @@ export function Lobby({ onCreate, onCreateBot, onJoin }: LobbyProps) {
           </div>
         </div>
       )}
+
+      <footer className="mt-auto pt-4 text-center text-[10px] tracking-wide text-parchment/30">
+        &copy; 2026 Surendra Saran &middot; Traitor&rsquo;s Gambit &middot; All Rights Reserved
+      </footer>
     </div>
   );
 }

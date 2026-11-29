@@ -32,7 +32,7 @@ describe('betrayal reveal', () => {
     expect(blackView.board[sq('d6')]?.isRevealed).toBe(true);
     expect(whiteView.board[sq('d6')]?.secretlyOwned).toBe(false);
     expect(blackView.log.some((entry) => entry.kind === 'betrayal')).toBe(true);
-    expect(engine.getState().gold.white).toBe(5); // 4 + income
+    expect(engine.getState().gold.white).toBe(4); // no passive income
     expect(engine.getState().halfmoveClock).toBe(0); // betrayal resets the clock
   });
 

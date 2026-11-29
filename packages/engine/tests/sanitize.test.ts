@@ -15,6 +15,7 @@ function build() {
       { id: 'b-knight-g8', square: 'g8', type: 'knight', color: 'black' },
     ],
     gold: { white: 9, black: 13 },
+    paidBribesUsed: { white: 2, black: 1 },
     moles: { white: 'b-pawn-d5', black: 'w-pawn-d2' },
     log: [
       {
@@ -138,6 +139,24 @@ describe('sanitizeStateForPlayer', () => {
     const black = build().sanitize('black');
     expect(black.moleLocked).toEqual({ you: true, opponent: true });
     expect(JSON.stringify(black)).not.toContain('"moles"');
+  });
+
+  it('exposes the viewer’s bribe budget and caps but never the opponent’s', () => {
+    const engine = build();
+    const white = engine.sanitize('white');
+    const black = engine.sanitize('black');
+
+    expect(white.yourPaidBribesUsed).toBe(2);
+    expect(white.maxPaidBribes).toBe(3);
+    expect(white.maxGold).toBe(15);
+    expect(black.yourPaidBribesUsed).toBe(1);
+    expect(black.maxPaidBribes).toBe(3);
+    expect(black.maxGold).toBe(15);
+
+    expect(JSON.stringify(white)).not.toContain('"paidBribesUsed"');
+    expect(JSON.stringify(black)).not.toContain('"paidBribesUsed"');
+    expect('paidBribesUsed' in white).toBe(false);
+    expect('gold' in white).toBe(false);
   });
 
   it('offers activation moves to the briber only for their own ready sleeper', () => {

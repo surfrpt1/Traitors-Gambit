@@ -1,10 +1,12 @@
 import type { PieceType } from './types';
 
-export const STARTING_GOLD = 5;
-export const TURN_INCOME = 1;
+export const STARTING_GOLD = 6;
+export const TURN_INCOME = 0;
+export const MAX_GOLD = 15;
+export const MAX_PAID_BRIBES = 3;
 export const MOLE_COST = 0;
 export const AUDIT_COST = 4;
-export const AUDIT_REWARD = 2;
+export const AUDIT_REWARD = 6;
 export const SLEEPER_CAP = 2;
 export const FIFTY_MOVE_PLIES = 100;
 

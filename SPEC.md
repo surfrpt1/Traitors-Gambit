@@ -44,18 +44,22 @@ Royal Immunity applies and `trueOwner` reverts to the promoting player.
 
 | Constant            | Value                                     |
 | ------------------- | ----------------------------------------- |
-| Starting gold       | 5                                         |
-| End-of-turn income  | +1 gold, after the secret-action step      |
+| Starting gold       | 6                                         |
+| End-of-turn income  | 0 — no passive income; gold is capture-driven |
+| Treasury cap        | 15 (every gold gain clamps at 15)         |
 | Capture bounty      | pawn +1, knight/bishop +3, rook +5, queen +6 |
 | Pre-game mole cost  | 0                                         |
+| Paid bribes / match | 3 (the free Phase 0 mole does not count)  |
 | Bribe cost          | pawn 3, knight 7, bishop 7, rook 11        |
 | Audit cost          | 4                                         |
-| Audit reward        | +2 (only when the audit exposes a traitor) |
+| Audit reward        | +6 confiscated assets (only when the audit exposes a traitor; net +2) |
 | Sleeper cap         | 2 active, unrevealed spies per player      |
 
 - Gold is **strictly private**. It is never serialized to the opponent in any
-  form (no totals, no deltas, no inferred log entries).
-- Every gold change happens server-side inside the atomic turn resolution.
+  form (no totals, no deltas, no inferred log entries). The same applies to
+  `paidBribesUsed`: a client sees only its own count.
+- Every gold change happens server-side inside the atomic turn resolution, and
+  every gain is clamped to the treasury cap via `addGold`.
 
 ---
 
@@ -66,7 +70,7 @@ Royal Immunity applies and `trueOwner` reverts to the promoting player.
 - A mole is `trueOwner = chooser`, `apparentColor` unchanged,
   `bribedOnTurn = -1`, `isRevealed = false`.
 - A mole counts toward the 2-sleeper cap (so a player can still bribe only 1
-  more unrevealed spy).
+  more unrevealed spy) but **not** toward the 3-paid-bribe limit.
 - Moles can activate from Turn 1 (the fuse only applies to bribes placed
   during play), subject to the home-rank pawn restriction (§4 / §8).
 - Play (White's ply 1) starts only when both players have locked in a mole.
@@ -83,11 +87,12 @@ Eligibility for target piece `t`:
 - `!t.isRevealed && t.canBeBribed`
 - `t.trueOwner === t.apparentColor` (a piece already secretly owned cannot be
   "re-bribed"; stealing an opponent's sleeper is not allowed)
-- briber has ≥ cost gold and `sleeperCount < 2`
+- briber has ≥ cost gold, `sleeperCount < 2`, and
+  `paidBribesUsed < 3` (`EngineError('bribe-limit')` otherwise)
 
-On success, atomically: deduct cost, `t.trueOwner = briber`,
-`t.bribedOnTurn = current ply`. Nothing is broadcast — the victim must not be
-able to tell.
+On success, atomically: deduct cost, increment `paidBribesUsed[color]`,
+`t.trueOwner = briber`, `t.bribedOnTurn = current ply`. Nothing is broadcast —
+the victim must not be able to tell.
 
 - **Sleeper cap**: at most 2 pieces per player with
   `trueOwner === player && !isRevealed` may exist on the board.
@@ -139,8 +144,10 @@ Revealed pieces have `apparentColor === trueOwner`, so they drop out of the cap.
   are rejected (`not-auditable`); royalty stays `royal-immunity`.
 - Result:
   - **Target is a traitor** (`trueOwner !== you`): the piece is exposed and
-    immediately executed (removed from the board); you gain +2 gold. Both
-    players are notified of the execution (public event).
+    immediately executed (removed from the board); you confiscate its assets
+    for +6 gold (net +2 after the 4-gold fee, clamped at the 15-gold cap). Both
+    players are notified of the execution (public event, text mentions the
+    confiscation).
   - **Target is loyal**: nothing happens, 4 gold is spent, and the opponent is
     **not** notified in any way. Only the auditor sees a private log entry.
 
@@ -178,7 +185,8 @@ full success):
 2. If the enemy King was captured → game over; skip steps 3–5.
 3. Validate and execute `secretAction` (if any) against the post-move board.
    (A bounty earned in step 1 can fund a bribe in step 3.)
-4. Award `+1` income to the acting player.
+4. Award `TURN_INCOME` (currently `0` — a normal move earns nothing) to the
+   acting player, clamped at the treasury cap.
 5. Switch active color, increment ply, then check draws (50-move, no legal
    moves).
 
@@ -242,6 +250,8 @@ sanitizeStateForPlayer(state, playerColor): ClientGameView
 
 Requirements:
 - Opponent gold is absent entirely — not zeroed, not a boolean, not in logs.
+  Opponent `paidBribesUsed` is likewise absent; the view exposes only
+  `yourPaidBribesUsed`, `maxPaidBribes`, `yourGold`, and `maxGold`.
 - Every board piece omits `trueOwner` and `bribedOnTurn`.
 - `secretlyOwned` is `true` **only** when
   `piece.apparentColor !== playerColor && piece.trueOwner === playerColor && !piece.isRevealed`
@@ -273,9 +283,10 @@ moves never reveals opponent secrets because it is computed per viewing player.
 4. **Ply numbering**: the ply of the turn being played. White plys are odd,
    Black even; ply 1 is White's first turn after Phase 0. `bribedOnTurn`
    stores the ply of the bribe; moles store `-1`.
-5. **Income** is always awarded after the secret action, on the same turn as
-   the move — even if the secret action failed (validation failure aborts the
-   entire turn atomically, so a failed action means no turn at all).
+5. **Income** (when `TURN_INCOME > 0`) is awarded after the secret action, on
+   the same turn as the move — even if the secret action failed (validation
+   failure aborts the entire turn atomically, so a failed action means no turn
+   at all). In v1.1 `TURN_INCOME = 0`, so normal turns add no gold.
 6. **Bounty and audit reward** are credited in the same turn, so they can fund
    that turn's bribe (bounty) or be observed in the same turn's state.
 7. **Log visibility**: `move | capture | castle | promotion | betrayal |

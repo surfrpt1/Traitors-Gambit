@@ -24,7 +24,7 @@ describe('standard move rules (no check detection)', () => {
     expect(pieceAt(engine, 'd5')).toBeNull();
     expect(pieceAt(engine, 'd6')?.apparentColor).toBe('white');
     expect(engine.getState().halfmoveClock).toBe(0);
-    expect(engine.getState().gold.white).toBe(7); // 5 + pawn bounty + income
+    expect(engine.getState().gold.white).toBe(6); // 5 + 1 pawn bounty, no passive income
   });
 
   it('blocks a double push through an occupied square', () => {

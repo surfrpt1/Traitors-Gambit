@@ -1,4 +1,4 @@
-import { AUDIT_COST, BRIBE_COST, CAPTURE_BOUNTY, SLEEPER_CAP } from './constants';
+import { AUDIT_COST, AUDIT_REWARD, BRIBE_COST, CAPTURE_BOUNTY, MAX_GOLD, SLEEPER_CAP } from './constants';
 import type { ClientGameView, ClientPiece, Color, MoveOption, PieceType, Square, TurnPayload } from './types';
 
 /**
@@ -167,6 +167,63 @@ function findKing(board: (ClientPiece | null)[], color: Color): Square | null {
   return null;
 }
 
+function rayReaches(
+  board: (ClientPiece | null)[],
+  from: Square,
+  target: Square,
+  deltas: readonly (readonly [number, number])[],
+): boolean {
+  const startFile = fileOf(from);
+  const startRank = rankOf(from);
+  for (const [df, dr] of deltas) {
+    let file = startFile + df;
+    let rank = startRank + dr;
+    while (file >= 0 && file <= 7 && rank >= 0 && rank <= 7) {
+      const square = rank * 8 + file;
+      if (square === target) return true;
+      if (board[square]) break;
+      file += df;
+      rank += dr;
+    }
+  }
+  return false;
+}
+
+function attacksSquare(board: (ClientPiece | null)[], from: Square, piece: ClientPiece, target: Square): boolean {
+  if (from === target) return false;
+  switch (piece.type) {
+    case 'pawn': {
+      const rank = rankOf(from) + forward(piece.apparentColor);
+      return rankOf(target) === rank && Math.abs(fileOf(target) - fileOf(from)) === 1;
+    }
+    case 'knight':
+      return KNIGHT_DELTAS.some(
+        ([df, dr]) => fileOf(from) + df === fileOf(target) && rankOf(from) + dr === rankOf(target),
+      );
+    case 'king':
+      return chebyshev(from, target) === 1;
+    case 'bishop':
+      return rayReaches(board, from, target, DIAGONALS);
+    case 'rook':
+      return rayReaches(board, from, target, ORTHOGONALS);
+    case 'queen':
+      return rayReaches(board, from, target, DIAGONALS) || rayReaches(board, from, target, ORTHOGONALS);
+  }
+}
+
+/**
+ * Public attack detection. Enemy-appearing pieces count as attackers even when
+ * the bot secretly owns them: the opponent can legally move them too.
+ */
+function isSquareAttackedBy(board: (ClientPiece | null)[], square: Square, attackerColor: Color): boolean {
+  for (let from = 0; from < 64; from += 1) {
+    const piece = board[from];
+    if (!piece || piece.apparentColor !== attackerColor) continue;
+    if (attacksSquare(board, from, piece, square)) return true;
+  }
+  return false;
+}
+
 interface SimulatedMove {
   board: (ClientPiece | null)[];
   captured: ClientPiece | null;
@@ -174,7 +231,7 @@ interface SimulatedMove {
   wasDisguised: boolean;
 }
 
-function simulateMove(view: ClientGameView, move: MoveOption, mover: Color): SimulatedMove {
+function simulatePublicBoardAfterMove(view: ClientGameView, move: MoveOption, mover: Color): SimulatedMove {
   const board = view.board.slice();
   const piece = board[move.from];
   if (!piece) throw new Error(`bot move references empty square ${move.from}`);
@@ -239,7 +296,7 @@ function scoreMove(view: ClientGameView, move: MoveOption): number {
   const piece = view.board[move.from];
   if (!piece) return -Infinity;
 
-  const sim = simulateMove(view, move, color);
+  const sim = simulatePublicBoardAfterMove(view, move, color);
   const opponentKing = findKing(sim.board, enemy);
   const ownKing = findKing(sim.board, color);
 
@@ -301,6 +358,14 @@ function scoreMove(view: ClientGameView, move: MoveOption): number {
   return score;
 }
 
+/** True when the move leaves the bot's own king unattacked on the public board. */
+function leavesKingSafe(view: ClientGameView, move: MoveOption): boolean {
+  const sim = simulatePublicBoardAfterMove(view, move, view.yourColor);
+  const king = findKing(sim.board, view.yourColor);
+  if (king === null) return true;
+  return !isSquareAttackedBy(sim.board, king, opponent(view.yourColor));
+}
+
 function collapsePromotions(moves: MoveOption[]): MoveOption[] {
   const byRoute = new Map<string, MoveOption>();
   for (const move of moves) {
@@ -349,10 +414,19 @@ function bribeTargetScore(
   return value;
 }
 
-function auditTargetScore(target: ClientPiece, square: Square, kingSquare: Square | null, color: Color): number {
+function auditTargetScore(
+  target: ClientPiece,
+  square: Square,
+  kingSquare: Square | null,
+  color: Color,
+  difficulty: BotDifficulty,
+): number {
   let value = target.type === 'rook' ? 2.2 : target.type === 'pawn' ? 0.6 : 1.6;
   if (kingSquare !== null && chebyshev(square, kingSquare) <= 2) value += 1.2;
   if (rankOf(square) === promotionRank(color) || Math.abs(rankOf(square) - homeRank(color)) >= 4) value += 0.6;
+  // A successful audit also confiscates AUDIT_REWARD gold, making tactical
+  // audits keener on targets that would be damaging if they turned out loyal.
+  if (difficulty === 'tactical') value += AUDIT_REWARD * 0.15;
   return value;
 }
 
@@ -364,14 +438,16 @@ function chooseSecretAction(
 ): TurnPayload['secretAction'] {
   const color = view.yourColor;
   const enemy = opponent(color);
-  const sim = simulateMove(view, move, color);
-  const gold = view.yourGold + captureBountyOf(sim.captured);
+  const sim = simulatePublicBoardAfterMove(view, move, color);
+  const gold = Math.min(view.maxGold, view.yourGold + captureBountyOf(sim.captured));
   const sleepersAfter = Math.max(0, view.yourSleeperCount - (sim.wasDisguised ? 1 : 0));
+  const paidBribesLeft = view.maxPaidBribes - view.yourPaidBribesUsed;
 
-  if (sleepersAfter < SLEEPER_CAP) {
+  if (paidBribesLeft > 0 && sleepersAfter < SLEEPER_CAP) {
     let best: { id: string; value: number } | null = null;
     const runnersUp: Array<{ id: string; value: number }> = [];
-    const threshold = difficulty === 'tactical' ? 3 : 0.8;
+    // The last paid bribe is too scarce to waste on marginal targets.
+    const threshold = difficulty === 'tactical' ? (paidBribesLeft === 1 ? 4 : 3) : 0.8;
 
     for (let square = 0; square < 64; square += 1) {
       const target = sim.board[square];
@@ -400,7 +476,7 @@ function chooseSecretAction(
   }
 
   const auditChance = difficulty === 'tactical' ? 0.22 : 0.12;
-  if (gold >= AUDIT_COST + 2 && random() < auditChance) {
+  if (gold >= AUDIT_COST && random() < auditChance) {
     const ownKing = findKing(sim.board, color);
     let best: { id: string; value: number } | null = null;
     for (let square = 0; square < 64; square += 1) {
@@ -409,7 +485,7 @@ function chooseSecretAction(
       if (target.apparentColor !== color || target.secretlyOwned) continue;
       if (target.isRevealed || !target.canBeBribed) continue;
       if (target.type === 'king' || target.type === 'queen') continue;
-      const value = auditTargetScore(target, square, ownKing, color);
+      const value = auditTargetScore(target, square, ownKing, color, difficulty);
       if (!best || value > best.value) best = { id: target.id, value };
     }
     if (best && best.value >= 2) return { type: 'AUDIT', targetPieceId: best.id };
@@ -467,20 +543,23 @@ export function chooseBotTurn(view: ClientGameView, difficulty: BotDifficulty = 
   });
   if (kingCapture) return { move: { ...kingCapture } };
 
-  if (difficulty === 'casual' && random() < 0.12) {
-    const move = moves[Math.floor(random() * moves.length)];
-    const secretAction = chooseSecretAction(view, move, difficulty, random);
-    return secretAction ? { move: { ...move }, secretAction } : { move: { ...move } };
-  }
+  // Hard survival filter: never walk into an attacked square while a safe move
+  // exists, even for casual randomness. Only when every move loses the king do
+  // we fall back to the full pool and pick the least-bad option.
+  const kingSafeMoves = moves.filter((move) => leavesKingSafe(view, move));
+  const pool = kingSafeMoves.length > 0 ? kingSafeMoves : moves;
 
   const noise = difficulty === 'casual' ? 1.2 : 0.08;
-  const scored = moves.map((move) => ({ move, score: scoreMove(view, move) + (random() - 0.5) * 2 * noise }));
+  const scored = pool.map((move) => ({ move, score: scoreMove(view, move) + (random() - 0.5) * 2 * noise }));
   scored.sort((a, b) => b.score - a.score);
 
   let chosen = scored[0].move;
   if (difficulty === 'casual') {
-    const top = scored.slice(0, Math.min(4, scored.length));
-    chosen = top[Math.floor(random() * top.length)].move;
+    // Stay within ~150 centipawns of the best safe move so a beatable bot never
+    // hands over a queen or rook for nothing.
+    const bestScore = scored[0].score;
+    const contenders = scored.filter((entry) => entry.score >= bestScore - 1.5).slice(0, 3);
+    chosen = contenders[Math.floor(random() * contenders.length)].move;
   }
 
   const secretAction = chooseSecretAction(view, chosen, difficulty, random);

@@ -60,6 +60,8 @@ export interface GameState {
   /** Current half-turn number; ply 1 is White's first turn after Phase 0. */
   ply: number;
   gold: Record<Color, number>;
+  /** Paid BRIBE actions spent so far; the free Phase 0 mole never counts. */
+  paidBribesUsed: Record<Color, number>;
   castling: Record<Color, CastlingRights>;
   /** Square a pawn may capture onto en passant this turn, if any. */
   enPassantTarget: Square | null;
@@ -129,8 +131,11 @@ export interface ClientGameView {
   ply: number;
   board: (ClientPiece | null)[];
   yourGold: number;
+  maxGold: number;
   yourSleeperCount: number;
   sleeperCap: number;
+  yourPaidBribesUsed: number;
+  maxPaidBribes: number;
   castling: Record<Color, CastlingRights>;
   enPassantTarget: Square | null;
   halfmoveClock: number;

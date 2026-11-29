@@ -1,5 +1,5 @@
 import { opposite } from './board';
-import { SLEEPER_CAP } from './constants';
+import { MAX_GOLD, MAX_PAID_BRIBES, SLEEPER_CAP } from './constants';
 import { legalMovesForPlayer } from './moves';
 import { countSleepers } from './sleepers';
 import type { ClientGameView, ClientPiece, Color, GameState } from './types';
@@ -36,8 +36,11 @@ export function sanitizeStateForPlayer(state: GameState, playerColor: Color): Cl
     ply: state.ply,
     board,
     yourGold: state.gold[playerColor],
+    maxGold: MAX_GOLD,
     yourSleeperCount: countSleepers(state, playerColor),
     sleeperCap: SLEEPER_CAP,
+    yourPaidBribesUsed: state.paidBribesUsed[playerColor],
+    maxPaidBribes: MAX_PAID_BRIBES,
     castling: {
       white: { ...state.castling.white },
       black: { ...state.castling.black },

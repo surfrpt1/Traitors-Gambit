@@ -73,10 +73,10 @@ This game started as a weird early-morning thought scribbled across two notebook
 > So each player gets a secret Gold treasury —
 > completely hidden from the opponent so they
 > can't guess what you bought by watching your
-> balance drop. Start with 5 Gold, earn +1 Gold
-> at the end of every turn, and earn capture
+> balance drop. Start with 6 Gold, earn no passive
+> income — Gold is capture-driven — and earn capture
 > bounties (+1 Pawn, +3 Knight/Bishop, +5 Rook,
-> +6 Queen).
+> +6 Queen). Your treasury is hard-capped at 15 Gold.
 >
 > (iii) Bribe prices scale by piece value:
 > Pawn 3 Gold, Knight or Bishop 7 Gold, Rook 11 Gold.
@@ -84,10 +84,11 @@ This game started as a weird early-morning thought scribbled across two notebook
 > your normal move (max 1 secret action per turn)
 > so your opponent gets zero hint a deal happened.
 > Cap active unrevealed sleepers at 2 per player,
-> add a 1-turn fuse so a piece must survive at least
-> one enemy turn before betraying, and once a traitor
-> flips sides publicly, lock it forever — no ping-pong
-> re-bribing.
+> allow at most 3 paid bribes per match (the free mole
+> does not count), add a 1-turn fuse so a piece must
+> survive at least one enemy turn before betraying,
+> and once a traitor flips sides publicly, lock it
+> forever — no ping-pong re-bribing.
 >
 > (iv) To make paranoia kick in from Move 1 instead
 > of waiting several turns to save Gold, add a
@@ -114,10 +115,11 @@ This game started as a weird early-morning thought scribbled across two notebook
 > (vi) Paranoia needs a counter-play: Loyalty Audits.
 > Spend 4 Gold alongside your move to interrogate
 > one of your own non-royal pieces. If it's a traitor,
-> it gets exposed and executed immediately (+2 Gold
-> bonus, announced to both players). If it's loyal,
-> nothing happens — you silently wasted 4 Gold on
-> paranoia and your opponent never even knows.
+> it gets exposed and executed immediately, and you
+> seize +6 Gold in confiscated assets (net +2 after
+> the 4 Gold fee, announced to both players). If it's
+> loyal, nothing happens — you silently wasted 4 Gold
+> on paranoia and your opponent never even knows.
 >
 > (vii) Clean up the weird chess edge cases:
 > - Castling with a bribed Rook works normally so
@@ -145,11 +147,13 @@ Your Gold balance is never shown to your opponent.
 
 | Parameter | Value |
 | :--- | :--- |
-| **Starting Gold** | `5` Gold |
-| **End-of-Turn Income** | `+1` Gold after your turn resolves |
+| **Starting Gold** | `6` Gold |
+| **Treasury Cap** | `15` Gold (every gain clamps at the cap) |
+| **Passive Income** | `0` — Gold is capture-driven (bounties + audit confiscation) |
 | **Capture Bounties** | Pawn `+1` · Knight/Bishop `+3` · Rook `+5` · Queen `+6` |
+| **Paid Bribes** | Max `3` per match (the free Phase 0 mole does not count) |
 | **Bribe Costs** | Pawn `3` · Knight/Bishop `7` · Rook `11` · King/Queen `Immune` |
-| **Loyalty Audit** | `4` Gold (`+2` Gold bonus if a traitor is exposed) |
+| **Loyalty Audit** | `4` Gold; a traitor is executed and `+6` Gold is confiscated (net `+2`) |
 | **Sleeper Cap** | Max `2` active unrevealed spies per player at once |
 
 ### 4. Turns & Bundled Secret Actions
@@ -158,7 +162,7 @@ On your turn, submit **1 chess move** (either your own piece or activating a rea
 * **Bribery (`BRIBE`):** Secretly buy an enemy Pawn, Knight, Bishop, or Rook. The victim sees nothing and can still move (or accidentally sacrifice) the piece until you activate it.
 * **Betrayal Reveal (Activation):** On a future turn, move your secretly owned enemy piece instead of your own. It flips color permanently, locks against re-bribery, and broadcasts a public betrayal alert.
 * **Loyalty Audit (`AUDIT`):** Interrogate one of your own non-royal pieces for `4` Gold.
-  * **Traitor:** Immediately exposed and executed (removed from the board), awarding you `+2` Gold.
+  * **Traitor:** Immediately exposed and executed (removed from the board), and you confiscate `+6` Gold (net `+2` after the fee; treasury caps at `15`).
   * **Loyal:** Nothing happens; `4` Gold is spent silently and your opponent is never notified.
 
 ### 5. Key Rules & Edge Cases
@@ -239,3 +243,11 @@ The monorepo is configured as a **single production service**—Express serves t
 
 * **Render:** https://traitors-gambit.onrender.com (service deployed from `main`)
 * Free plan instances sleep when idle; the first request afterwards pays a cold-start penalty.
+
+---
+
+## License & Copyright
+
+Copyright (c) 2026 Surendra Saran. All rights reserved.
+
+**Traitor's Gambit is proprietary software.** All source code, game engine implementation, UI design, artwork, documentation, and branding in this repository are the exclusive property of Surendra Saran. No permission is granted to copy, modify, merge, publish, distribute, sublicense, or sell copies of this software or any portion thereof without explicit prior written consent from the copyright holder. See [LICENSE](./LICENSE).

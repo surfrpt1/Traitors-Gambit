@@ -53,7 +53,7 @@ describe('rooms & session security', () => {
     expect(created.roomCode).toMatch(/^[A-HJ-NP-Z2-9]{6}$/);
     expect(created.playerToken).toMatch(/^[0-9a-f-]{36}$/);
     expect(created.state.phase).toBe('mole-selection');
-    expect(created.state.yourGold).toBe(5);
+    expect(created.state.yourGold).toBe(6);
     expect('gold' in created.state).toBe(false);
 
     // The creator is told immediately that the room is still waiting.
