@@ -248,6 +248,6 @@ The monorepo is configured as a **single production service**—Express serves t
 
 ## License & Copyright
 
-Copyright (c) 2026 Surendra Saran. All rights reserved.
+Copyright (c) 2026 surfrpt1. All rights reserved.
 
-**Traitor's Gambit is proprietary software.** All source code, game engine implementation, UI design, artwork, documentation, and branding in this repository are the exclusive property of Surendra Saran. No permission is granted to copy, modify, merge, publish, distribute, sublicense, or sell copies of this software or any portion thereof without explicit prior written consent from the copyright holder. See [LICENSE](./LICENSE).
+**Traitor's Gambit is proprietary software.** All source code, game engine implementation, UI design, artwork, documentation, and branding in this repository are the exclusive property of surfrpt1. No permission is granted to copy, modify, merge, publish, distribute, sublicense, or sell copies of this software or any portion thereof without explicit prior written consent from the copyright holder. See [LICENSE](./LICENSE).

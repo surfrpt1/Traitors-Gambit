@@ -666,7 +666,7 @@ export function GameTable({
       )}
 
       <footer className="mt-auto pt-2 text-center text-[10px] tracking-wide text-parchment/30">
-        &copy; 2026 Surendra Saran &middot; Traitor&rsquo;s Gambit &middot; All Rights Reserved
+        &copy; 2026 surfrpt1 &middot; Traitor&rsquo;s Gambit &middot; All Rights Reserved
       </footer>
     </div>
   );
