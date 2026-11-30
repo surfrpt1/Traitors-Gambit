@@ -78,23 +78,27 @@ describe('betrayal reveal', () => {
     expect(engine.getState().status).toBe('active');
   });
 
-  it('lets an already-revealed traitor capture the King like any piece', () => {
+  it('lets a revealed traitor deliver instant checkmate', () => {
     const engine = engineFrom({
       pieces: [
         { id: 'wk', square: 'a1', type: 'king', color: 'white' },
-        { id: 'traitor', square: 'd6', type: 'pawn', color: 'white', isRevealed: true },
-        { id: 'bk', square: 'e7', type: 'king', color: 'black' },
-        { id: 'bp', square: 'h7', type: 'pawn', color: 'black' },
+        { id: 'traitor', square: 'e1', type: 'rook', color: 'white', isRevealed: true },
+        { id: 'bk', square: 'g8', type: 'king', color: 'black' },
+        { id: 'bp-f', square: 'f7', type: 'pawn', color: 'black' },
+        { id: 'bp-g', square: 'g7', type: 'pawn', color: 'black' },
+        { id: 'bp-h', square: 'h7', type: 'pawn', color: 'black' },
       ],
       turn: 'white',
       ply: 3,
       gold: { white: 0, black: 0 },
     });
 
-    const report = engine.applyTurn('white', { move: { from: sq('d6'), to: sq('e7') } });
+    const report = engine.applyTurn('white', { move: { from: sq('e1'), to: sq('e8') } });
     expect(report.gameOver).toBe(true);
+    expect(report.endReason).toBe('checkmate');
     expect(engine.getState().status).toBe('white-won');
     expect(engine.getState().winner).toBe('white');
+    expect(engine.getState().lastMove?.gaveCheckmate).toBe(true);
     expect(logKinds(engine)).toContain('game-end');
   });
 

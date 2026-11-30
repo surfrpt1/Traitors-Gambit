@@ -33,6 +33,7 @@ export function createInitialState(gameId = 'local'): GameState {
     status: 'mole-selection',
     winner: null,
     drawReason: null,
+    endReason: null,
     board,
     turn: 'white',
     ply: 0,

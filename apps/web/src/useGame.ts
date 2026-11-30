@@ -282,8 +282,17 @@ export function useGame() {
 }
 
 function describeStatus(status: GameStatus | undefined, reason?: string): string {
-  if (reason === 'resignation') {
-    return status === 'white-won' ? 'Black resigned — White wins.' : 'White resigned — Black wins.';
+  switch (reason) {
+    case 'resignation':
+      return status === 'white-won' ? 'Black resigned — White wins.' : 'White resigned — Black wins.';
+    case 'checkmate':
+      return status === 'white-won' ? 'White wins by checkmate.' : 'Black wins by checkmate.';
+    case 'stalemate':
+      return 'Draw by stalemate — the side to move has no legal move.';
+    case 'insufficient-material':
+      return 'Draw — only the two Kings remain.';
+    case 'fifty-move':
+      return 'Draw by the fifty-move rule.';
   }
   if (status === 'white-won') return 'White wins the match.';
   if (status === 'black-won') return 'Black wins the match.';

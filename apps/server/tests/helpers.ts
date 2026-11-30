@@ -39,6 +39,8 @@ export interface TurnAck {
     capturedPieceId: string | null;
     auditResult: 'traitor-executed' | 'loyal' | null;
     bribeSucceeded: boolean;
+    inCheck: 'white' | 'black' | null;
+    endReason: string | null;
   };
 }
 

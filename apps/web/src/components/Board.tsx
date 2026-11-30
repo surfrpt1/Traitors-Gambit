@@ -63,13 +63,11 @@ export function Board({
               const dark = (file + rank) % 2 === 0;
               const isTarget = targets.has(square);
               const isCapture = isTarget && piece !== null;
-              // A legal capture of the enemy King ends the match instantly.
-              const isKingCapture =
-                isCapture &&
+              const kingInCheck =
                 piece !== null &&
                 piece.type === 'king' &&
-                piece.apparentColor !== view.yourColor &&
-                !piece.secretlyOwned;
+                view.inCheck !== null &&
+                view.inCheck === piece.apparentColor;
               const isMoleCandidate =
                 molePhase && piece !== null && piece.type === 'pawn' && piece.apparentColor !== view.yourColor;
               const isModeTarget = modeTargets.has(square);
@@ -88,7 +86,7 @@ export function Board({
                   onClick={() => onSquare(square)}
                   style={{ backgroundColor: dark ? DARK : LIGHT }}
                   className={classes.join(' ')}
-                  aria-label={`${squareName(square)}${piece ? `, ${pieceLabel(piece)}` : ''}`}
+                  aria-label={`${squareName(square)}${piece ? `, ${pieceLabel(piece)}` : ''}${kingInCheck ? ', in check' : ''}`}
                 >
                   {isLastFrom && (
                     <span className="pointer-events-none absolute inset-0 border-2 border-dashed border-ember/70 bg-ember/10" />
@@ -116,13 +114,13 @@ export function Board({
                   {isTarget && !isCapture && (
                     <span className="pointer-events-none absolute h-[26%] w-[26%] rounded-full bg-obsidian/35" />
                   )}
-                  {isCapture && !isKingCapture && (
+                  {isCapture && (
                     <span className="pointer-events-none absolute inset-[6%] rounded-full border-[3px] border-blood/70" />
                   )}
-                  {isKingCapture && (
+                  {kingInCheck && (
                     <span
-                      className="pointer-events-none absolute inset-[2%] z-20 animate-pulse rounded-full border-4 border-blood"
-                      title="Capture the King — wins the match"
+                      className="pointer-events-none absolute inset-[2%] z-20 animate-pulse rounded-full border-4 border-blood shadow-[0_0_20px_6px_rgba(190,30,45,0.65)]"
+                      title="King in check — it must escape, block, or capture the attacker"
                     />
                   )}
 

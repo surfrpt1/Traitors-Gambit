@@ -34,6 +34,23 @@ export function statusText(status: GameStatus | string | undefined): string {
   }
 }
 
+export function endReasonText(reason: string | null | undefined, winner: Color | null): string {
+  switch (reason) {
+    case 'checkmate':
+      return 'Checkmate';
+    case 'stalemate':
+      return 'Stalemate — no legal moves';
+    case 'insufficient-material':
+      return 'Draw — insufficient material';
+    case 'fifty-move':
+      return 'Draw — fifty-move rule';
+    case 'resignation':
+      return winner ? `${winner === 'white' ? 'Black' : 'White'} resigned` : 'Resignation';
+    default:
+      return winner === null ? 'Drawn position' : 'Match finished';
+  }
+}
+
 export function describeRejection(code: string, fallback?: string): string {
   const messages: Record<string, string> = {
     'not-your-turn': 'It is not your turn.',
@@ -44,6 +61,7 @@ export function describeRejection(code: string, fallback?: string): string {
     'already-compromised': 'That piece already serves someone else.',
     'royal-immunity': 'Royal pieces answer to no one.',
     'not-auditable': 'That piece cannot be audited.',
+    'audit-pinned': 'Pieces pinned to your King cannot be audited.',
     'not-playing': 'The match is not in progress.',
     'home-rank-pawn': 'A traitor pawn cannot turn while still on its home rank.',
     'not-in-room': 'Your seat is not connected to this room.',

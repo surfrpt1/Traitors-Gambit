@@ -1,4 +1,5 @@
 import { opposite, fileOf, insideBoard, rankOf, squareIndex } from './board';
+import { isKingInApparentCheck, isSquareAttackedByApparent } from './check';
 import type { Color, GameState, MoveOption, Piece, PieceType, Square } from './types';
 
 const KNIGHT_DELTAS: ReadonlyArray<readonly [number, number]> = [
@@ -168,6 +169,20 @@ function castlingMoves(state: GameState, from: Square, color: Color): MoveOption
   const rights = state.castling[color];
   const board = state.board;
   const out: MoveOption[] = [];
+  const enemy = opposite(color);
+
+  // Cannot castle out of check, nor onto a square the king passes through or
+  // lands on while apparently attacked. The destination is re-verified by the
+  // post-move legality filter; the transit square needs its own probe.
+  if (isKingInApparentCheck(board, color)) return out;
+
+  const kingSafeOn = (square: Square): boolean => {
+    const test = board.slice();
+    const king = test[from];
+    test[from] = null;
+    test[square] = king;
+    return !isSquareAttackedByApparent(test, square, enemy);
+  };
 
   const rookAt = (square: Square) => {
     const piece = board[square];
@@ -176,12 +191,16 @@ function castlingMoves(state: GameState, from: Square, color: Color): MoveOption
 
   if (rights.kingSide && rookAt(squareIndex(7, rank))) {
     if (!board[squareIndex(5, rank)] && !board[squareIndex(6, rank)]) {
-      out.push({ from, to: squareIndex(6, rank) });
+      if (kingSafeOn(squareIndex(5, rank)) && kingSafeOn(squareIndex(6, rank))) {
+        out.push({ from, to: squareIndex(6, rank) });
+      }
     }
   }
   if (rights.queenSide && rookAt(squareIndex(0, rank))) {
     if (!board[squareIndex(1, rank)] && !board[squareIndex(2, rank)] && !board[squareIndex(3, rank)]) {
-      out.push({ from, to: squareIndex(2, rank) });
+      if (kingSafeOn(squareIndex(3, rank)) && kingSafeOn(squareIndex(2, rank))) {
+        out.push({ from, to: squareIndex(2, rank) });
+      }
     }
   }
   return out;
@@ -197,28 +216,88 @@ export function isActivationReady(state: GameState, square: Square, color: Color
   return state.ply >= piece.bribedOnTurn + 2;
 }
 
-/** All moves the player may submit right now (own pieces + ready sleepers). */
+/**
+ * Board after a candidate move, for legality simulation. Mirrors performMove:
+ * en-passant capture, sleeper flip/reveal, promotion, and the castling rook hop.
+ * Pieces are cloned only when they change, so the caller's board is untouched.
+ */
+export function simulateBoardAfterMove(
+  board: ReadonlyArray<Piece | null>,
+  enPassantTarget: Square | null,
+  color: Color,
+  from: Square,
+  to: Square,
+  promotion: PieceType | undefined,
+): (Piece | null)[] {
+  const next = board.slice();
+  const piece = next[from];
+  if (!piece) return next;
+  const dir = color === 'white' ? 1 : -1;
+
+  if (piece.type === 'pawn' && next[to] === null && enPassantTarget === to && fileOf(from) !== fileOf(to)) {
+    const victimSquare = to - 8 * dir;
+    if (next[victimSquare]?.type === 'pawn') next[victimSquare] = null;
+  }
+
+  next[from] = null;
+
+  let moved: Piece = piece;
+  if (promotion && piece.type === 'pawn') moved = { ...moved, type: promotion };
+  if (moved.apparentColor !== color) {
+    moved = { ...moved, apparentColor: color, isRevealed: true, canBeBribed: false };
+  }
+  next[to] = moved;
+
+  if (moved.type === 'king' && Math.abs(fileOf(to) - fileOf(from)) === 2) {
+    const rank = rankOf(from);
+    const kingSide = fileOf(to) > fileOf(from);
+    const rookFrom = squareIndex(kingSide ? 7 : 0, rank);
+    const rookTo = squareIndex(kingSide ? 5 : 3, rank);
+    const rook = next[rookFrom];
+    if (rook) {
+      next[rookFrom] = null;
+      next[rookTo] = rook;
+    }
+  }
+
+  return next;
+}
+
+/**
+ * All moves the player may submit right now (own pieces + ready sleepers), each
+ * filtered so the mover's apparent king is not left in check. Kings are never
+ * capturable, so a king-capturing candidate is dropped. This is the single
+ * source of truth for both move submission and checkmate/stalemate detection.
+ */
 export function legalMovesForPlayer(state: GameState, color: Color): MoveOption[] {
   if (state.phase !== 'playing' || state.turn !== color) return [];
   const moves: MoveOption[] = [];
   for (let square = 0; square < 64; square++) {
     const piece = state.board[square];
     if (!piece) continue;
+
+    let candidates: MoveOption[];
     if (piece.apparentColor === color) {
-      moves.push(...generateMoves(state, square, color));
+      candidates = generateMoves(state, square, color);
     } else if (isActivationReady(state, square, color)) {
       // Mirror resolveTurn: probe with the piece already flipped and revealed
-      // so pawn double-steps and the king-capture ban match the real move.
+      // so pawn double-steps match the real move.
       const probe: GameState = {
         ...state,
         board: state.board.map((candidate) =>
           candidate === piece ? { ...candidate, apparentColor: color, isRevealed: true, canBeBribed: false } : candidate,
         ),
       };
-      for (const move of generateMoves(probe, square, color)) {
-        if (state.board[move.to]?.type === 'king') continue;
-        moves.push(move);
-      }
+      candidates = generateMoves(probe, square, color);
+    } else {
+      continue;
+    }
+
+    for (const move of candidates) {
+      if (state.board[move.to]?.type === 'king') continue;
+      const simulated = simulateBoardAfterMove(state.board, state.enPassantTarget, color, square, move.to, move.promotion);
+      if (isKingInApparentCheck(simulated, color)) continue;
+      moves.push(move);
     }
   }
   return moves;

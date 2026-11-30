@@ -37,6 +37,8 @@ export interface PositionSpec {
   phase?: GamePhase;
   status?: GameStatus;
   winner?: Color | null;
+  drawReason?: string | null;
+  endReason?: string | null;
   enPassantTarget?: Square | string | null;
   halfmoveClock?: number;
   moles?: Partial<Record<Color, string>>;
@@ -73,7 +75,8 @@ export function createStateFromPosition(spec: PositionSpec): GameState {
     phase,
     status: spec.status ?? (phase === 'mole-selection' ? 'mole-selection' : phase === 'finished' ? 'draw' : 'active'),
     winner: spec.winner ?? null,
-    drawReason: null,
+    drawReason: spec.drawReason ?? null,
+    endReason: spec.endReason ?? null,
     board,
     turn: spec.turn ?? 'white',
     ply: spec.ply ?? 1,

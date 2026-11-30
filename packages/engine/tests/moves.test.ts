@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { generateMoves } from '../src';
 import { engineFrom, pieceAt, sq } from './helpers';
 
-describe('standard move rules (no check detection)', () => {
+describe('standard move rules', () => {
   it('executes en passant and resets the half-move clock', () => {
     const engine = engineFrom({
       pieces: [

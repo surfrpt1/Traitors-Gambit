@@ -135,9 +135,11 @@ This game started as a weird early-morning thought scribbled across two notebook
 ## How to Play
 
 ### 1. Core Twist & Victory
-* Standard 8×8 chess movement, but **no check, checkmate, or check-blocking rules** (check validation would leak hidden spies).
-* Win by **actually capturing the enemy King**.
+* Standard 8×8 chess movement **with real check, checkmate, stalemate, and full castling safety** — but check is judged *only* by a piece's **apparent colour**, so enforcing it never leaks who secretly serves whom.
+* Win by **checkmate**. Kings are never captured.
 * **Royal Immunity:** Kings and Queens can never be bribed or change sides.
+
+> **v1.2 rules update.** Earlier builds dropped check entirely to avoid leaking spies. v1.2 restores chess's check/checkmate/end conditions computed purely from `apparentColor`, so an unrevealed traitor still never triggers a phantom check or pin. That also unlocks *sleeper rescues* (parry check by activating a spy) and full castling safety.
 
 ### 2. Phase 0 — Pre-Game Mole
 Before Turn 1, both players simultaneously and secretly pick **1 enemy Pawn** as a free undercover sleeper agent (`0` Gold). Play begins once both players lock in their mole.
@@ -164,15 +166,19 @@ On your turn, submit **1 chess move** (either your own piece or activating a rea
 * **Loyalty Audit (`AUDIT`):** Interrogate one of your own non-royal pieces for `4` Gold.
   * **Traitor:** Immediately exposed and executed (removed from the board), and you confiscate `+6` Gold (net `+2` after the fee; treasury caps at `15`).
   * **Loyal:** Nothing happens; `4` Gold is spent silently and your opponent is never notified.
+  * **Pinned:** Rejected — a piece shielding your King cannot be audited, since removing it would leave your King in check.
 
 ### 5. Key Rules & Edge Cases
 * **1-Turn Fuse:** A newly bribed piece must survive at least one opponent turn before it can betray. (Pre-Game Moles bypass the fuse.)
+* **Apparent-Colour Check:** A move that would leave your own King in check is illegal (pins and mandatory evasion are enforced). Check is computed from `apparentColor` only, so it reveals no hidden ownership.
+* **Sleeper Rescue:** While in check you can parry by activating a ready sleeper — the only test is whether your King is safe *after* the reveal, so a spy can block the line or capture the checker.
 * **Home-Rank Pawn Lock:** A bribed or mole Pawn standing on its original starting rank (rank 2 for White, rank 7 for Black) stays dormant until its apparent owner moves it off that rank.
-* **No Turn-0 Assassination:** On the exact turn a traitor reveals itself, it cannot capture the enemy King (it can move to threaten the King, giving 1 turn to react).
+* **No Turn-0 Assassination:** On the exact turn a traitor reveals itself, it cannot capture the enemy King. It may still give check or even deliver instant checkmate.
 * **Flipped Pawn Direction:** Once revealed, a traitor Pawn reverses direction toward its former King (single forward step and forward diagonal captures; no double-step).
 * **Queen Promotion Immunity:** If your opponent promotes a Pawn you secretly bribed into a **Queen**, Royal Immunity triggers and breaks your bribe. Promoting to Rook, Bishop, or Knight keeps your sleeper intact.
-* **Castling:** Castling works normally even with a bribed Rook so castling never exposes a spy.
-* **50-Move Draw:** Resets on any capture, pawn push, betrayal reveal, or audit execution.
+* **Castling:** Works normally even with a bribed Rook so castling never exposes a spy, and obeys full safety — never out of, through, or into check.
+* **Pinned Audits:** A piece shielding your King cannot be audited (executing it would expose your King).
+* **Draws & Endings:** Checkmate wins; stalemate, bare King-vs-King insufficient material, and the 50-move rule draw. The 50-move clock resets on any capture, pawn push, betrayal reveal, or audit execution.
 
 ---
 

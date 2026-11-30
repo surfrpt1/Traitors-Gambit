@@ -142,7 +142,12 @@ function emitPublicEvents(io: Server, room: Room, report: TurnReport): void {
     emitToSeats(io, room, 'public_event', { kind: 'audit-executed', ply: report.ply });
   }
   if (report.gameOver) {
-    emitToSeats(io, room, 'public_event', { kind: 'game-over', ply: report.ply, status: report.status });
+    emitToSeats(io, room, 'public_event', {
+      kind: 'game-over',
+      ply: report.ply,
+      status: report.status,
+      reason: report.endReason,
+    });
   }
 }
 
@@ -235,6 +240,7 @@ function finishByResignation(state: GameState, resigning: Color): void {
   state.status = winner === 'white' ? 'white-won' : 'black-won';
   state.winner = winner;
   state.drawReason = null;
+  state.endReason = 'resignation';
   state.log.push({
     ply: state.ply,
     kind: 'game-end',

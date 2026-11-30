@@ -41,6 +41,8 @@ describe('public lastMove', () => {
       promotion: null,
       isBetrayal: false,
       isCastle: false,
+      gaveCheck: false,
+      gaveCheckmate: false,
     };
     expect(engine.getState().lastMove).toEqual(expected);
     expect(engine.sanitize('white').lastMove).toEqual(expected);

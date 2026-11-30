@@ -58,13 +58,16 @@ describe('chooseBotMole', () => {
 });
 
 describe('chooseBotTurn: mate in one', () => {
-  it('always takes a king capture, even on casual', () => {
+  it('plays back-rank mate in one, even on casual', () => {
     const { view } = viewOf(
       {
         pieces: [
-          { id: 'wk', square: 'h1', type: 'king', color: 'white' },
-          { id: 'bk', square: 'a8', type: 'king', color: 'black' },
-          { id: 'wr', square: 'a5', type: 'rook', color: 'white' },
+          { id: 'wk', square: 'a1', type: 'king', color: 'white' },
+          { id: 'wr', square: 'e1', type: 'rook', color: 'white' },
+          { id: 'bk', square: 'g8', type: 'king', color: 'black' },
+          { id: 'bp-f', square: 'f7', type: 'pawn', color: 'black' },
+          { id: 'bp-g', square: 'g7', type: 'pawn', color: 'black' },
+          { id: 'bp-h', square: 'h7', type: 'pawn', color: 'black' },
         ],
         turn: 'white',
         ply: 3,
@@ -75,8 +78,8 @@ describe('chooseBotTurn: mate in one', () => {
     for (const difficulty of ['casual', 'tactical'] as const) {
       for (const roll of [0, 0.5, 0.99]) {
         const payload = chooseBotTurn(view, difficulty, () => roll);
-        expect(payload.move.from).toBe(sq('a5'));
-        expect(payload.move.to).toBe(sq('a8'));
+        expect(payload.move.from).toBe(sq('e1'));
+        expect(payload.move.to).toBe(sq('e8'));
         expect(payload.secretAction).toBeUndefined();
       }
     }
@@ -229,8 +232,8 @@ describe('chooseBotTurn: secret actions', () => {
 });
 
 describe('bot vs bot fuzz', () => {
-  it('plays 10 full games without a single engine error', () => {
-    for (let seed = 1; seed <= 10; seed += 1) {
+  it('plays 15 full games without a single engine error', () => {
+    for (let seed = 1; seed <= 15; seed += 1) {
       const random = mulberry32(seed);
       const engine = new GameEngine();
       engine.submitMole('white', chooseBotMole(engine.sanitize('white'), 'tactical', random));

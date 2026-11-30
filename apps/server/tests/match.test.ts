@@ -39,7 +39,7 @@ describe('full match over sockets', () => {
     await server.close();
   });
 
-  it('plays moles -> bribe -> betrayal -> audits -> king capture without leaking secrets', async () => {
+  it('plays moles, a bribe, a betrayal, and private audits without leaking secrets', async () => {
     const white = await connect();
     const whiteEvents = track(white);
     const created = await emitAck<CreateAck>(white, 'create_room');
@@ -141,13 +141,13 @@ describe('full match over sockets', () => {
     expect((await emitAck(black, 'submit_turn', turn({ from: 'a7', to: 'a6' }))).ok).toBe(true);
     await waitForState(whiteEvents, (view) => view.ply === 7);
 
-    // ---- Ply 7: Queen takes the bishop; a failed audit stays private. ----
+    // ---- Ply 7: quiet queen move; a failed audit stays private. ----
     const publicEventsBefore = blackEvents.events.length;
     const blackLogBefore = (await waitForState(blackEvents, (view) => view.ply === 7)).log.length;
     const p7 = await emitAck<TurnAck>(
       white,
       'submit_turn',
-      turn({ from: 'g8', to: 'f8' }, { type: 'AUDIT', targetPieceId: 'white-rook-a1' }),
+      turn({ from: 'g8', to: 'h7' }, { type: 'AUDIT', targetPieceId: 'white-rook-a1' }),
     );
     expect(p7.ok).toBe(true);
     expect(p7.report.auditResult).toBe('loyal');
@@ -163,24 +163,18 @@ describe('full match over sockets', () => {
     const whiteAfterFailedAudit = await waitForState(whiteEvents, (view) => view.ply === 8);
     expect(whiteAfterFailedAudit.log.some((entry) => entry.kind === 'audit-failure')).toBe(true);
 
-    // ---- Ply 8: Black plays on. ----
-    expect((await emitAck(black, 'submit_turn', turn({ from: 'b7', to: 'b6' }))).ok).toBe(true);
-    await waitForState(whiteEvents, (view) => view.ply === 9);
-
-    // ---- Ply 9: Queen captures the King; the match ends. ----
-    const p9 = await emitAck<TurnAck>(white, 'submit_turn', turn({ from: 'f8', to: 'e8' }));
-    expect(p9.ok).toBe(true);
-    expect(p9.report.gameOver).toBe(true);
-
-    const blackEnd = await waitForState(blackEvents, (view) => view.status === 'white-won');
+    // ---- White resigns rather than exposing further state. ----
+    expect((await emitAck(white, 'resign')).ok).toBe(true);
+    const blackEnd = await waitForState(blackEvents, (view) => view.status === 'black-won');
     expect(blackEnd.phase).toBe('finished');
-    expect(blackEnd.winner).toBe('white');
+    expect(blackEnd.winner).toBe('black');
+    expect(blackEnd.endReason).toBe('resignation');
     const gameOver = await waitForEvent(blackEvents, (event) => event.kind === 'game-over');
-    expect(gameOver.status).toBe('white-won');
+    expect(gameOver).toMatchObject({ status: 'black-won', reason: 'resignation' });
     expect(blackEvents.events.map((event) => event.kind)).toEqual(['betrayal', 'audit-executed', 'game-over']);
 
     // No further turns are accepted.
-    const afterGame = await emitAck<FailAck>(black, 'submit_turn', turn({ from: 'a6', to: 'a5' }));
+    const afterGame = await emitAck<FailAck>(black, 'submit_turn', turn({ from: 'b7', to: 'b6' }));
     expect(afterGame).toMatchObject({ ok: false, code: 'not-playing' });
 
     // Every payload Black ever received is a strictly sanitized view.
@@ -192,5 +186,44 @@ describe('full match over sockets', () => {
       expect(serialized).not.toContain('"moles"');
       expect(serialized).not.toContain(created.playerToken);
     }
+  });
+
+  it("ends the match with checkmate and reports the end reason", async () => {
+    const white = await connect();
+    const whiteEvents = track(white);
+    const created = await emitAck<CreateAck>(white, 'create_room');
+
+    const black = await connect();
+    const blackEvents = track(black);
+    await emitAck<JoinAck>(black, 'join_room', { roomCode: created.roomCode });
+
+    expect((await emitAck(white, 'submit_mole', { targetPieceId: 'black-pawn-b7' })).ok).toBe(true);
+    expect((await emitAck(black, 'submit_mole', { targetPieceId: 'white-pawn-b2' })).ok).toBe(true);
+    await waitForState(whiteEvents, (view) => view.phase === 'playing');
+    await waitForState(blackEvents, (view) => view.phase === 'playing');
+
+    // Fool's Mate: 1. f3 e5 2. g4 Qh4#. No king is ever captured.
+    expect((await emitAck(white, 'submit_turn', turn({ from: 'f2', to: 'f3' }))).ok).toBe(true);
+    expect((await emitAck(black, 'submit_turn', turn({ from: 'e7', to: 'e5' }))).ok).toBe(true);
+    expect((await emitAck(white, 'submit_turn', turn({ from: 'g2', to: 'g4' }))).ok).toBe(true);
+
+    const mate = await emitAck<TurnAck>(black, 'submit_turn', turn({ from: 'd8', to: 'h4' }));
+    expect(mate.ok).toBe(true);
+    expect(mate.report.gameOver).toBe(true);
+    expect(mate.report.status).toBe('black-won');
+    expect(mate.report.inCheck).toBe('white');
+    expect(mate.report.endReason).toBe('checkmate');
+
+    const whiteEnd = await waitForState(whiteEvents, (view) => view.status === 'black-won');
+    expect(whiteEnd.phase).toBe('finished');
+    expect(whiteEnd.winner).toBe('black');
+    expect(whiteEnd.endReason).toBe('checkmate');
+
+    const gameOver = await waitForEvent(whiteEvents, (event) => event.kind === 'game-over');
+    expect(gameOver).toMatchObject({ status: 'black-won', reason: 'checkmate' });
+    expect(whiteEvents.events.map((event) => event.kind)).toEqual(['game-over']);
+
+    const afterGame = await emitAck<FailAck>(white, 'submit_turn', turn({ from: 'a2', to: 'a3' }));
+    expect(afterGame).toMatchObject({ ok: false, code: 'not-playing' });
   });
 });

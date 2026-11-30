@@ -1,4 +1,5 @@
 import { colorName, fileOf, isSquare, opposite, rankOf, squareIndex, squareName } from './board';
+import { isKingInApparentCheck } from './check';
 import {
   AUDIT_COST,
   AUDIT_REWARD,
@@ -10,13 +11,14 @@ import {
   SLEEPER_CAP,
   TURN_INCOME,
 } from './constants';
-import { generateMoves, hasAnyLegalMove, isHomeRankPawn, legalMovesForPlayer } from './moves';
+import { legalMovesForPlayer, isHomeRankPawn } from './moves';
 import { countSleepers, findPieceById } from './sleepers';
 import { createInitialState } from './setup';
 import type {
   ClientGameView,
   Color,
   GameState,
+  LastMove,
   LogEntry,
   LogKind,
   MoveOption,
@@ -198,6 +200,14 @@ function resolveSecretAction(
   if (piece.isRevealed || !piece.canBeBribed) throw new EngineError('not-auditable');
   if (state.gold[color] < AUDIT_COST) throw new EngineError('insufficient-gold');
 
+  // Removing the target may not expose your own King on the post-move board.
+  // Evaluated before any ownership check so the refusal never leaks a secret.
+  const withoutTarget = state.board.slice();
+  withoutTarget[square] = null;
+  if (isKingInApparentCheck(withoutTarget, color)) {
+    throw new EngineError('audit-pinned', 'Cannot audit a piece pinned to your King');
+  }
+
   state.gold[color] -= AUDIT_COST;
 
   if (piece.trueOwner !== color) {
@@ -224,12 +234,22 @@ function resolveSecretAction(
   }
 }
 
-function endDraw(state: GameState, reason: string): void {
+function endDraw(state: GameState, reason: string, endReason: string): void {
   state.phase = 'finished';
   state.status = 'draw';
   state.winner = null;
   state.drawReason = reason;
+  state.endReason = endReason;
   pushLog(state, { kind: 'draw', actor: state.turn, text: `Draw: ${reason}`, visibility: 'public' });
+}
+
+function finishWin(state: GameState, winner: Color, text: string): void {
+  state.phase = 'finished';
+  state.status = winner === 'white' ? 'white-won' : 'black-won';
+  state.winner = winner;
+  state.drawReason = null;
+  state.endReason = 'checkmate';
+  pushLog(state, { kind: 'game-end', actor: winner, text, visibility: 'public' });
 }
 
 function resolveTurn(state: GameState, color: Color, payload: TurnPayload): TurnReport {
@@ -254,21 +274,13 @@ function resolveTurn(state: GameState, color: Color, payload: TurnPayload): Turn
     if (bribedOnTurn === null || state.ply < bribedOnTurn + 2) throw new EngineError('fuse-active');
   }
 
-  const probe: GameState = activation
-    ? {
-        ...state,
-        board: state.board.map((piece) =>
-          piece === mover ? { ...piece, apparentColor: color, isRevealed: true, canBeBribed: false } : piece,
-        ),
-      }
-    : state;
+  if (activation && state.board[to]?.type === 'king') throw new EngineError('no-turn-0-king-capture');
 
-  const option = generateMoves(probe, from, color).find(
-    (candidate) => candidate.to === to && (candidate.promotion ?? null) === (promotion ?? null),
+  const option = legalMovesForPlayer(state, color).find(
+    (candidate) =>
+      candidate.from === from && candidate.to === to && (candidate.promotion ?? null) === (promotion ?? null),
   );
   if (!option) throw new EngineError('illegal-move');
-
-  if (activation && state.board[to]?.type === 'king') throw new EngineError('no-turn-0-king-capture');
 
   const report: TurnReport = {
     ply: state.ply,
@@ -278,6 +290,8 @@ function resolveTurn(state: GameState, color: Color, payload: TurnPayload): Turn
     capturedPieceId: null,
     auditResult: null,
     bribeSucceeded: false,
+    inCheck: null,
+    endReason: null,
   };
 
   if (activation) {
@@ -295,7 +309,7 @@ function resolveTurn(state: GameState, color: Color, payload: TurnPayload): Turn
 
   const { captured, wasCastle } = performMove(state, color, from, to, option.promotion, activation);
 
-  state.lastMove = {
+  const lastMove: LastMove = {
     ply: report.ply,
     actor: color,
     from,
@@ -305,7 +319,10 @@ function resolveTurn(state: GameState, color: Color, payload: TurnPayload): Turn
     promotion: option.promotion ?? null,
     isBetrayal: activation,
     isCastle: wasCastle,
+    gaveCheck: false,
+    gaveCheckmate: false,
   };
+  state.lastMove = lastMove;
 
   if (captured) {
     report.capturedPieceId = captured.id;
@@ -330,21 +347,6 @@ function resolveTurn(state: GameState, color: Color, payload: TurnPayload): Turn
     });
   }
 
-  if (captured?.type === 'king') {
-    state.phase = 'finished';
-    state.status = color === 'white' ? 'white-won' : 'black-won';
-    state.winner = color;
-    pushLog(state, {
-      kind: 'game-end',
-      actor: color,
-      text: `${colorName(color)} captured the king. ${colorName(color)} wins.`,
-      visibility: 'public',
-    });
-    report.gameOver = true;
-    report.status = state.status;
-    return report;
-  }
-
   if (payload.secretAction) {
     resolveSecretAction(state, color, payload.secretAction, report);
   }
@@ -354,12 +356,30 @@ function resolveTurn(state: GameState, color: Color, payload: TurnPayload): Turn
   state.turn = opposite(color);
   state.ply += 1;
 
-  if (state.halfmoveClock >= FIFTY_MOVE_PLIES) {
-    endDraw(state, 'fifty-move rule');
-  } else if (!hasAnyLegalMove(state, state.turn)) {
-    endDraw(state, 'no legal moves for the side to move');
+  const nextColor = state.turn;
+  const nextInCheck = isKingInApparentCheck(state.board, nextColor);
+  const nextMoveCount = legalMovesForPlayer(state, nextColor).length;
+
+  if (nextMoveCount === 0) {
+    if (nextInCheck) {
+      lastMove.gaveCheck = true;
+      lastMove.gaveCheckmate = true;
+      finishWin(state, color, `${colorName(nextColor)} is checkmated. ${colorName(color)} wins.`);
+    } else {
+      endDraw(state, 'stalemate', 'stalemate');
+    }
+  } else {
+    lastMove.gaveCheck = nextInCheck;
+    const pieceCount = state.board.reduce((count, piece) => (piece ? count + 1 : count), 0);
+    if (pieceCount === 2) {
+      endDraw(state, 'insufficient-material', 'insufficient-material');
+    } else if (state.halfmoveClock >= FIFTY_MOVE_PLIES) {
+      endDraw(state, 'fifty-move', 'fifty-move');
+    }
   }
 
+  report.inCheck = nextInCheck ? nextColor : null;
+  report.endReason = state.endReason;
   report.status = state.status;
   report.gameOver = state.status !== 'active';
   return report;

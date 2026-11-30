@@ -1,4 +1,5 @@
 import { opposite } from './board';
+import { isKingInApparentCheck } from './check';
 import { MAX_GOLD, MAX_PAID_BRIBES, SLEEPER_CAP } from './constants';
 import { legalMovesForPlayer } from './moves';
 import { countSleepers } from './sleepers';
@@ -32,6 +33,7 @@ export function sanitizeStateForPlayer(state: GameState, playerColor: Color): Cl
     status: state.status,
     winner: state.winner,
     drawReason: state.drawReason,
+    endReason: state.endReason,
     turn: state.turn,
     ply: state.ply,
     board,
@@ -47,6 +49,8 @@ export function sanitizeStateForPlayer(state: GameState, playerColor: Color): Cl
     },
     enPassantTarget: state.enPassantTarget,
     halfmoveClock: state.halfmoveClock,
+    inCheck:
+      state.phase === 'playing' && isKingInApparentCheck(state.board, state.turn) ? state.turn : null,
     moleLocked: {
       you: Boolean(state.moles[playerColor]),
       opponent: Boolean(state.moles[opponent]),

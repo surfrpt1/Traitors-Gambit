@@ -60,6 +60,10 @@ export interface LastMove {
   promotion: PieceType | null;
   isBetrayal: boolean;
   isCastle: boolean;
+  /** Did this move leave the opponent in apparent check? */
+  gaveCheck: boolean;
+  /** Did this move deliver checkmate? */
+  gaveCheckmate: boolean;
 }
 
 export interface GameState {
@@ -68,6 +72,8 @@ export interface GameState {
   status: GameStatus;
   winner: Color | null;
   drawReason: string | null;
+  /** Machine-readable finish reason once the game ends; null while active. */
+  endReason: string | null;
   board: (Piece | null)[];
   turn: Color;
   /** Current half-turn number; ply 1 is White's first turn after Phase 0. */
@@ -114,6 +120,9 @@ export interface TurnReport {
   capturedPieceId: string | null;
   auditResult: 'traitor-executed' | 'loyal' | null;
   bribeSucceeded: boolean;
+  /** Side left in apparent check after this turn, or null. */
+  inCheck: Color | null;
+  endReason: string | null;
 }
 
 /** Board piece as sent to a client; carries no ownership secrets. */
@@ -141,6 +150,7 @@ export interface ClientGameView {
   status: GameStatus;
   winner: Color | null;
   drawReason: string | null;
+  endReason: string | null;
   turn: Color;
   ply: number;
   board: (ClientPiece | null)[];
@@ -153,6 +163,8 @@ export interface ClientGameView {
   castling: Record<Color, CastlingRights>;
   enPassantTarget: Square | null;
   halfmoveClock: number;
+  /** Side currently to move that is in apparent check, else null. */
+  inCheck: Color | null;
   moleLocked: { you: boolean; opponent: boolean };
   legalMoves: MoveOption[];
   lastMove: LastMove | null;

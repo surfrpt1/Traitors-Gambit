@@ -1,3 +1,4 @@
+import { isKingInApparentCheck } from './check';
 import { AUDIT_COST, AUDIT_REWARD, BRIBE_COST, CAPTURE_BOUNTY, MAX_GOLD, SLEEPER_CAP } from './constants';
 import type { ClientGameView, ClientPiece, Color, MoveOption, PieceType, Square, TurnPayload } from './types';
 
@@ -290,6 +291,152 @@ function captureBountyOf(piece: ClientPiece | null): number {
   return piece ? CAPTURE_BOUNTY[piece.type] : 0;
 }
 
+/** En-passant target created by a double pawn push, else null. */
+function enPassantAfterMove(view: ClientGameView, move: MoveOption): Square | null {
+  const piece = view.board[move.from];
+  if (piece && piece.type === 'pawn' && Math.abs(rankOf(move.to) - rankOf(move.from)) === 2) {
+    return (move.from + move.to) / 2;
+  }
+  return null;
+}
+
+/** Pseudo-legal destination squares for an apparent piece (no king-safety test). */
+function pseudoTargets(
+  board: (ClientPiece | null)[],
+  from: Square,
+  piece: ClientPiece,
+  epTarget: Square | null,
+): Square[] {
+  const out: Square[] = [];
+  const enemy = opponent(piece.apparentColor);
+  const add = (file: number, rank: number): boolean => {
+    if (file < 0 || file > 7 || rank < 0 || rank > 7) return false;
+    out.push(rank * 8 + file);
+    return true;
+  };
+
+  switch (piece.type) {
+    case 'pawn': {
+      const dir = forward(piece.apparentColor);
+      const file = fileOf(from);
+      const rank = rankOf(from);
+      const oneRank = rank + dir;
+      if (oneRank < 0 || oneRank > 7) break;
+      const one = oneRank * 8 + file;
+      if (!board[one]) {
+        out.push(one);
+        const startRank = piece.apparentColor === 'white' ? 1 : 6;
+        const twoRank = rank + dir * 2;
+        if (rank === startRank && twoRank >= 0 && twoRank <= 7) {
+          const two = twoRank * 8 + file;
+          if (!board[two]) out.push(two);
+        }
+      }
+      for (const df of [-1, 1]) {
+        const cf = file + df;
+        if (cf < 0 || cf > 7) continue;
+        const target = oneRank * 8 + cf;
+        const occupant = board[target];
+        if (occupant && occupant.apparentColor === enemy) out.push(target);
+        else if (!occupant && epTarget === target) out.push(target);
+      }
+      break;
+    }
+    case 'knight': {
+      const file = fileOf(from);
+      const rank = rankOf(from);
+      for (const [df, dr] of KNIGHT_DELTAS) add(file + df, rank + dr);
+      break;
+    }
+    case 'king': {
+      const file = fileOf(from);
+      const rank = rankOf(from);
+      for (const [df, dr] of KING_DELTAS) add(file + df, rank + dr);
+      break;
+    }
+    case 'bishop':
+    case 'rook':
+    case 'queen': {
+      const deltas = piece.type === 'bishop' ? DIAGONALS : piece.type === 'rook' ? ORTHOGONALS : [...DIAGONALS, ...ORTHOGONALS];
+      for (const [df, dr] of deltas) {
+        let file = fileOf(from) + df;
+        let rank = rankOf(from) + dr;
+        while (file >= 0 && file <= 7 && rank >= 0 && rank <= 7) {
+          const target = rank * 8 + file;
+          const occupant = board[target];
+          if (!occupant) out.push(target);
+          else {
+            if (occupant.apparentColor === enemy) out.push(target);
+            break;
+          }
+          file += df;
+          rank += dr;
+        }
+      }
+      break;
+    }
+  }
+  return out;
+}
+
+function applyApparentReply(
+  board: (ClientPiece | null)[],
+  from: Square,
+  to: Square,
+  piece: ClientPiece,
+  epTarget: Square | null,
+): (ClientPiece | null)[] {
+  const next = board.slice();
+  if (piece.type === 'pawn' && !next[to] && epTarget === to && fileOf(from) !== fileOf(to)) {
+    const victim = to - forward(piece.apparentColor) * 8;
+    if (next[victim]) next[victim] = null;
+  }
+  next[from] = null;
+  next[to] = piece;
+  return next;
+}
+
+/**
+ * Does `replyColor` have any apparent-legal reply after the bot's `firstMove`?
+ * Uses only publicly visible pieces, so a hidden enemy sleeper never counts.
+ */
+function hasApparentLegalReply(view: ClientGameView, firstMove: MoveOption, replyColor: Color): boolean {
+  const board = simulatePublicBoardAfterMove(view, firstMove, view.yourColor).board;
+  const epTarget = enPassantAfterMove(view, firstMove);
+  for (let from = 0; from < 64; from += 1) {
+    const piece = board[from];
+    if (!piece || piece.apparentColor !== replyColor) continue;
+    for (const to of pseudoTargets(board, from, piece, epTarget)) {
+      const target = board[to];
+      if (target && target.apparentColor === replyColor) continue;
+      if (target && target.type === 'king') continue;
+      if (!isKingInApparentCheck(applyApparentReply(board, from, to, piece, epTarget), replyColor)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function givesCheck(view: ClientGameView, move: MoveOption, targetColor: Color): boolean {
+  return isKingInApparentCheck(simulatePublicBoardAfterMove(view, move, view.yourColor).board, targetColor);
+}
+
+/** True when the move leaves the opponent with no reply but also no check. */
+function isStalematingMove(view: ClientGameView, move: MoveOption, opponentColor: Color): boolean {
+  if (givesCheck(view, move, opponentColor)) return false;
+  return !hasApparentLegalReply(view, move, opponentColor);
+}
+
+function materialAdvantage(view: ClientGameView): number {
+  let total = 0;
+  for (const piece of view.board) {
+    if (!piece || piece.type === 'king') continue;
+    total += piece.apparentColor === view.yourColor ? PIECE_VALUE[piece.type] : -PIECE_VALUE[piece.type];
+  }
+  return total;
+}
+
 function scoreMove(view: ClientGameView, move: MoveOption): number {
   const color = view.yourColor;
   const enemy = opponent(color);
@@ -303,9 +450,11 @@ function scoreMove(view: ClientGameView, move: MoveOption): number {
   let score = 0;
 
   if (sim.captured) {
-    if (sim.captured.type === 'king' && sim.captured.apparentColor === enemy) return 1_000_000;
     score += PIECE_VALUE[sim.captured.type] * 1.1 + 0.5;
   }
+
+  // A safe check keeps the initiative; checkmate itself is handled earlier.
+  if (isKingInApparentCheck(sim.board, enemy)) score += 0.7;
 
   if (move.promotion) score += move.promotion === 'queen' ? 8 : 3;
   if (CENTER_SQUARES.has(move.to) && piece.type !== 'king') score += 0.35;
@@ -485,6 +634,10 @@ function chooseSecretAction(
       if (target.apparentColor !== color || target.secretlyOwned) continue;
       if (target.isRevealed || !target.canBeBribed) continue;
       if (target.type === 'king' || target.type === 'queen') continue;
+      // Auditing a pinned piece would leave the King in check and be rejected.
+      const without = sim.board.slice();
+      without[square] = null;
+      if (isKingInApparentCheck(without, color)) continue;
       const value = auditTargetScore(target, square, ownKing, color, difficulty);
       if (!best || value > best.value) best = { id: target.id, value };
     }
@@ -537,11 +690,14 @@ export function chooseBotTurn(view: ClientGameView, difficulty: BotDifficulty = 
   if (moves.length === 0) throw new Error('bot has no legal moves');
 
   const enemy = opponent(view.yourColor);
-  const kingCapture = moves.find((move) => {
-    const target = view.board[move.to];
-    return target !== null && target.type === 'king' && target.apparentColor === enemy && !target.secretlyOwned;
-  });
-  if (kingCapture) return { move: { ...kingCapture } };
+
+  // Mate in one: a move that checks and leaves the opponent zero apparent
+  // replies wins immediately. King capture is now illegal, so this replaces it.
+  for (const move of moves) {
+    if (givesCheck(view, move, enemy) && !hasApparentLegalReply(view, move, enemy)) {
+      return { move: { ...move } };
+    }
+  }
 
   // Hard survival filter: never walk into an attacked square while a safe move
   // exists, even for casual randomness. Only when every move loses the king do
@@ -560,6 +716,12 @@ export function chooseBotTurn(view: ClientGameView, difficulty: BotDifficulty = 
     const bestScore = scored[0].score;
     const contenders = scored.filter((entry) => entry.score >= bestScore - 1.5).slice(0, 3);
     chosen = contenders[Math.floor(random() * contenders.length)].move;
+  }
+
+  // Never stalemate a losing opponent when a materially winning move exists.
+  if (materialAdvantage(view) > 0 && isStalematingMove(view, chosen, enemy)) {
+    const alternative = scored.find((entry) => entry.move !== chosen && !isStalematingMove(view, entry.move, enemy));
+    if (alternative) chosen = alternative.move;
   }
 
   const secretAction = chooseSecretAction(view, chosen, difficulty, random);

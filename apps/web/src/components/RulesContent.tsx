@@ -117,14 +117,19 @@ export function RulesContent({ density = 'page', initialOpen = [1], className = 
         'The core twist & winning',
         <>
           <ul className="list-disc space-y-1.5 pl-4">
-            <li>Pieces move exactly as in standard chess.</li>
+            <li>Pieces move exactly as in standard chess, and check, checkmate, and castling safety all apply.</li>
             <li>
-              There are <span className="font-medium text-parchment/90">no check or checkmate warnings</span> —
-              announcing check would expose hidden sleepers. Kings may stand in the open.
+              Check is judged only by a piece&rsquo;s{' '}
+              <span className="font-medium text-parchment/90">apparent colour</span>. An unrevealed sleeper never
+              creates a phantom check or pin, so the rule reveals nothing about who secretly serves whom.
             </li>
             <li>
-              You win by actually <span className="font-medium text-parchment/90">capturing the enemy King</span>.
-              A match can also end by resignation, the 50-move rule, or when a player has no legal moves.
+              You win by <span className="font-medium text-parchment/90">checkmate</span>. A match can also end by
+              stalemate, insufficient material, the 50-move rule, or resignation.
+            </li>
+            <li>
+              Castling obeys full safety: you may not castle out of check, through an attacked square, or into
+              check.
             </li>
           </ul>
           <p className="rounded border border-line/60 bg-panel/50 px-2.5 py-2 text-[11px] text-parchment/50">
@@ -222,6 +227,10 @@ export function RulesContent({ density = 'page', initialOpen = [1], className = 
               — gold is capture-driven: bounties for captures and confiscated assets from a successful audit.
             </li>
             <li>
+              A move that would leave your own King in apparent check is illegal — escape, block, or capture the
+              attacker. Kings themselves are never captured; checkmate ends the game.
+            </li>
+            <li>
               Each player may fund at most{' '}
               <span className="font-mono text-ember">{MAX_PAID_BRIBES}</span> paid bribes per match; the free
               Phase 0 mole does not count against that limit.
@@ -268,7 +277,7 @@ export function RulesContent({ density = 'page', initialOpen = [1], className = 
                     value={`+${CAPTURE_BOUNTY[type]}g`}
                   />
                 ))}
-                <CostRow label="King" value="Ends the match" />
+                <CostRow label="King" value="Never captured — checkmate ends it" />
               </div>
             </div>
             <div className="rounded-lg border border-line/70 bg-panel/60 p-3">
@@ -291,6 +300,10 @@ export function RulesContent({ density = 'page', initialOpen = [1], className = 
                 <span className="font-medium text-parchment/85">Loyal:</span> the {AUDIT_COST}g is spent
                 silently. Your opponent is <span className="font-medium">not</span> notified.
               </p>
+              <p className="mt-1.5 text-xs leading-relaxed text-parchment/60">
+                <span className="font-medium text-parchment/85">Pinned:</span> a piece shielding your King from
+                check cannot be audited — executing it would leave your King exposed.
+              </p>
             </div>
           </div>
         </>,
@@ -308,8 +321,8 @@ export function RulesContent({ density = 'page', initialOpen = [1], className = 
             pawns) stays dormant until its apparent owner moves it off that rank.
           </EdgeCase>
           <EdgeCase title="No turn-0 assassination">
-            On the exact turn a traitor flips sides, it cannot capture the enemy King. It may threaten the
-            King, giving the defender one turn to respond.
+            On the exact turn a traitor flips sides it cannot capture the enemy King. It may still give check
+            or even deliver instant checkmate, because the King is never captured — mate ends the game.
           </EdgeCase>
           <EdgeCase title="Flipped pawn direction">
             Once revealed, a traitor Pawn reverses direction and marches toward its former King: 1 square
@@ -319,13 +332,19 @@ export function RulesContent({ density = 'page', initialOpen = [1], className = 
             If your opponent promotes a Pawn you secretly bribed into a Queen, Royal Immunity breaks your
             bribe. Promoting to Rook, Bishop or Knight keeps your spy intact.
           </EdgeCase>
+          <EdgeCase title="Sleeper rescue">
+            While in check you may still parry by activating a ready sleeper — the reveal happens as part of the
+            move. The only test is whether your King is safe afterwards, so a traitor can block the check line or
+            capture the checker.
+          </EdgeCase>
           <EdgeCase title="Castling">
-            Castling works normally even with a bribed Rook — the spy stays hidden, and castling does not
-            check attacked squares.
+            Castling works normally even with a bribed Rook — the spy stays hidden — but obeys full safety: never
+            out of, through, or into check.
           </EdgeCase>
           <EdgeCase title="Draws">
-            A 50-move clock ({FIFTY_MOVE_PLIES} plies) ends the game in a draw; it resets on a capture, a pawn
-            push, a betrayal reveal, or an audit execution. A player with no legal moves also draws.
+            A 50-move clock ({FIFTY_MOVE_PLIES} plies) ends in a draw; it resets on a capture, a pawn push, a
+            betrayal reveal, or an audit execution. Stalemate (no legal move, not in check) and bare
+            King-vs-King insufficient material also draw.
           </EdgeCase>
         </ul>,
       )}

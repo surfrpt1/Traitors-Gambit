@@ -76,14 +76,16 @@ describe('bot king survival', () => {
     }
   });
 
-  it('still takes an immediate king capture before any safety filter runs', () => {
+  it('plays mate in one before any safety filter runs', () => {
     const view = viewOf(
       {
         pieces: [
-          { id: 'wk', square: 'h1', type: 'king', color: 'white' },
-          { id: 'wr', square: 'a5', type: 'rook', color: 'white' },
-          { id: 'bk', square: 'a8', type: 'king', color: 'black' },
-          { id: 'bq', square: 'b2', type: 'queen', color: 'black' },
+          { id: 'wk', square: 'a1', type: 'king', color: 'white' },
+          { id: 'wr', square: 'e1', type: 'rook', color: 'white' },
+          { id: 'bk', square: 'g8', type: 'king', color: 'black' },
+          { id: 'bp-f', square: 'f7', type: 'pawn', color: 'black' },
+          { id: 'bp-g', square: 'g7', type: 'pawn', color: 'black' },
+          { id: 'bp-h', square: 'h7', type: 'pawn', color: 'black' },
         ],
         turn: 'white',
         ply: 3,
@@ -95,7 +97,8 @@ describe('bot king survival', () => {
     for (const difficulty of DIFFICULTIES) {
       for (let seed = 1; seed <= ITERATIONS; seed += 1) {
         const payload = chooseBotTurn(view, difficulty, mulberry32(seed));
-        expect(payload.move).toEqual({ from: sq('a5'), to: sq('a8') });
+        expect(payload.move).toEqual({ from: sq('e1'), to: sq('e8') });
+        expect(payload.secretAction).toBeUndefined();
       }
     }
   });

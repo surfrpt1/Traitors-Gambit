@@ -288,7 +288,8 @@ describe('economy', () => {
     const state = engine.getState();
     expect(state.status).toBe('draw');
     expect(state.phase).toBe('finished');
-    expect(state.drawReason).toBe('fifty-move rule');
+    expect(state.drawReason).toBe('fifty-move');
+    expect(state.endReason).toBe('fifty-move');
 
     const pawnEngine = engineFrom({
       pieces: [
@@ -306,20 +307,25 @@ describe('economy', () => {
     expect(pawnEngine.getState().halfmoveClock).toBe(0);
   });
 
-  it('ends the game immediately when a King is captured, skipping income', () => {
+  it('ends the game with checkmate and skips income', () => {
     const engine = engineFrom({
       pieces: [
-        { id: 'wk', square: 'e1', type: 'king', color: 'white' },
-        { id: 'wq', square: 'd1', type: 'queen', color: 'white' },
-        { id: 'bk', square: 'd8', type: 'king', color: 'black' },
+        { id: 'wk', square: 'a1', type: 'king', color: 'white' },
+        { id: 'wr', square: 'e1', type: 'rook', color: 'white' },
+        { id: 'bk', square: 'g8', type: 'king', color: 'black' },
+        { id: 'bp-f', square: 'f7', type: 'pawn', color: 'black' },
+        { id: 'bp-g', square: 'g7', type: 'pawn', color: 'black' },
+        { id: 'bp-h', square: 'h7', type: 'pawn', color: 'black' },
       ],
       turn: 'white',
       ply: 7,
       gold: { white: 5, black: 5 },
     });
-    const report = engine.applyTurn('white', { move: { from: sq('d1'), to: sq('d8') } });
+    const report = engine.applyTurn('white', { move: { from: sq('e1'), to: sq('e8') } });
     expect(report.gameOver).toBe(true);
-    expect(engine.getState().gold.white).toBe(5); // no income, no bounty for a king
-    expect(() => engine.applyTurn('black', { move: { from: sq('d8'), to: sq('d7') } })).toThrow(/not-playing/);
+    expect(report.endReason).toBe('checkmate');
+    expect(engine.getState().status).toBe('white-won');
+    expect(engine.getState().gold.white).toBe(5); // no income
+    expect(() => engine.applyTurn('black', { move: { from: sq('g8'), to: sq('g7') } })).toThrow(/not-playing/);
   });
 });

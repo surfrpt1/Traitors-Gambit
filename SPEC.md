@@ -1,4 +1,4 @@
-# Traitor's Gambit — Specification
+# Traitor's Gambit — Specification (v1.2)
 
 Real-time multiplayer chess variant with hidden bribes, sleeper agents, and
 loyalty audits. This document is the single source of truth for rules and
@@ -122,7 +122,9 @@ Validation:
    captures, en passant, promotion rules apply; castling not applicable since
    royalty cannot be bribed).
 5. **No Turn-0 assassination**: on the reveal ply the move may not capture the
-   enemy King. (Moving to attack the King is allowed; the opponent gets a turn.)
+   enemy King (Kings are never captured anyway in v1.2, §6). Moving to attack
+   the King is allowed; because kings are not capturable, a reveal may give
+   check — or even deliver instant checkmate.
 
 Effect: `apparentColor = you`, `isRevealed = true`, `canBeBribed = false`,
 execute the move, broadcast a public betrayal event. The piece is henceforth a
@@ -150,18 +152,56 @@ Revealed pieces have `apparentColor === trueOwner`, so they drop out of the cap.
     confiscation).
   - **Target is loyal**: nothing happens, 4 gold is spent, and the opponent is
     **not** notified in any way. Only the auditor sees a private log entry.
+- **Pinned-piece safeguard**: a piece that shields its own apparent King from
+  check cannot be audited. After the move, before the ownership check, the
+  resolution simulates removing the target; if the auditor's King would then be
+  in apparent check it throws `EngineError('audit-pinned')` and rolls back the
+  whole turn atomically. The UI greys out such targets.
 
 ---
 
-## 6. Combat, check & victory
+## 6. Check, checkmate, and end conditions (apparent-colour model)
 
-- No check, checkmate, stalemate or move-legality-vs-check logic anywhere.
-  This is deliberate: any check computation would leak hidden information.
-- A King may capture and be captured like any piece (subject to rule 4's
-  no-Turn-0-assassination).
-- Game ends immediately when either King is captured.
-- Castling does **not** validate attacked squares (consistent with having no
-  check detection).
+Check is a real rule in v1.2, but it is computed **strictly from
+`apparentColor`** — never from `trueOwner`. An unrevealed sleeper therefore
+creates no phantom check or pin, so enforcing legality cannot leak who secretly
+serves whom. Because both `Piece` and `ClientPiece` expose
+`{ type, apparentColor }`, the identical check logic runs on the server and in
+the browser-side bot.
+
+Two pure helpers drive everything (`packages/engine/src/check.ts`):
+- `isSquareAttackedByApparent(board, square, attackerColor)`
+- `isKingInApparentCheck(board, kingColor)` and `isPinnedToApparentKing(board, square)`
+
+Rules:
+- **Legal moves only.** A move that leaves the mover's apparent King in
+  apparent check is rejected (`illegal-move`). Pins, mandatory check evasion,
+  and the prohibition on moving into check all follow automatically from
+  post-move simulation. Kings are never captured.
+- **Betrayal activations obey the same unified legality.** An activation is
+  simulated with the piece flipped (its colour plus `isRevealed`), the capture,
+  and any promotion applied; the move is legal iff the mover's King is not in
+  apparent check afterwards. This is what enables **Plot-Twist Sleeper Rescue**:
+  while in check you may parry by activating a ready sleeper that blocks the
+  line or captures the checker, even though the reveal happens mid-move.
+- **Castling safety.** Full chess rules: you may not castle out of check,
+  through an attacked transit square, or into check. Castling with a bribed
+  Rook still relocates the spy without revealing it, so it leaks nothing.
+- **Reveal move may give check/mate.** A revealed traitor cannot *capture* the
+  King (there is no king capture); it can still check or deliver instant
+  checkmate.
+- **End detection after the turn advances** (opponent to move):
+  - no legal moves **and** in check → **checkmate**: mover wins, `status` set,
+    `endReason = 'checkmate'`.
+  - no legal moves **and** not in check → **stalemate**: draw,
+    `endReason = 'stalemate'`.
+  - only the two Kings remain → draw, `endReason = 'insufficient-material'`.
+  - `halfmoveClock >= 100` → draw, `endReason = 'fifty-move'`.
+
+Public reporting: every sanitized view carries `inCheck` (the colour whose
+apparent King is currently attacked, or `null`) and `endReason`. Each
+`LastMove` carries `gaveCheck` / `gaveCheckmate`, and `TurnReport` mirrors
+`inCheck` + `endReason`. None of these depend on hidden ownership.
 
 ---
 
@@ -179,25 +219,32 @@ type TurnPayload = {
 Resolution is **atomic** (validate against a draft of the state; commit only on
 full success):
 
-1. Validate and execute `move` against the pre-action board. If it is an
-   activation, enforce fuse + no-King-capture, flip the piece, emit betrayal.
-   Award capture bounty to the mover (by captured type).
-2. If the enemy King was captured → game over; skip steps 3–5.
-3. Validate and execute `secretAction` (if any) against the post-move board.
-   (A bounty earned in step 1 can fund a bribe in step 3.)
-4. Award `TURN_INCOME` (currently `0` — a normal move earns nothing) to the
+1. Validate `move` against `legalMovesForPlayer` (apparent-check legality) and
+   execute it against the pre-action board. If it is an activation, enforce the
+   fuse and the no-King-capture rule, flip the piece, and emit a betrayal.
+   Award the capture bounty to the mover (by captured type).
+2. Validate and execute `secretAction` (if any) against the post-move board.
+   (A bounty earned in step 1 can fund a bribe in step 2.) An audit that would
+   expose the auditor's own King throws `audit-pinned` and aborts the turn.
+3. Award `TURN_INCOME` (currently `0` — a normal move earns nothing) to the
    acting player, clamped at the treasury cap.
-5. Switch active color, increment ply, then check draws (50-move, no legal
-   moves).
+4. Switch active colour and increment ply.
+5. Evaluate the side now to move: compute `nextInCheck`, count legal moves,
+   then set the match end (checkmate / stalemate / insufficient-material /
+   fifty-move) and stamp `lastMove.gaveCheck`/`gaveCheckmate`, plus the report's
+   `inCheck`/`endReason`.
 
 The returned `TurnReport.ply` always reports the ply that was just played
 (i.e. the state's ply before the increment), never the next player's ply.
 
-Move legality (no check rules): standard piece geometry; no capturing your own
-`apparentColor`; pawns: single push, double push from start rank if `!hasMoved`
-and not revealed, diagonal capture, en passant; promotion to Q/R/B/N on the last
-rank; castling with unmoved-appearing K/R on home squares, empty path, intact
-rights.
+Move legality: standard piece geometry; no capturing your own
+`apparentColor`; no capturing a King; pawns: single push, double push from start
+rank if `!hasMoved` and not revealed, diagonal capture, en passant; promotion to
+Q/R/B/N on the last rank; castling with unmoved-appearing K/R on home squares,
+empty path, intact rights, and full attacked-square safety (out of / through /
+into check). After simulating the move (including any activation flip, capture,
+castling rook hop, and promotion), the move is legal only if the mover's
+apparent King is not in apparent check.
 
 ### 50-move draw
 
@@ -220,6 +267,21 @@ increments once per turn. At `>= 100` plies the game is a draw.
   the promotion rank. It stays dormant until its apparent owner pushes it.
 - **Castling with a bribed rook**: allowed normally so castling never leaks spy
   status. The rook relocates to the castled square and remains unrevealed.
+  Castling obeys full safety: the King may not start in, pass through, or land
+  on a square attacked by any enemy-appearing piece.
+- **Pins**: a piece that shields its apparent King from an enemy-appearing
+  slider may only move along that line (or capture the pinner); any other
+  pseudo-legal move is filtered out by post-move simulation.
+- **Plot-Twist Sleeper Rescue**: while in check, activating a ready sleeper can
+  be the only legal escape — it may block the check line or capture the checker.
+  The activation flips the piece during the move, so evaluate safety *after*
+  the flip.
+- **Check never leaks ownership**: because attacks use `apparentColor` only,
+  `legalMoves`/`inCheck` look identical whether or not a piece is secretly
+  owned. A shadow traitor is still a normal piece to the rules engine until it
+  is revealed.
+- **King capture is impossible**: no legal move may capture a King; a mating
+  position is detected as checkmate after the turn, not by capture.
 - **Promotion of a bribed pawn**: promoting to R/B/N keeps secret ownership;
   promoting to Queen breaks the bribe (`trueOwner` reverts to the promoter,
   `canBeBribed = false`). Promotion to Queen always clears `canBeBribed`, even
@@ -266,10 +328,14 @@ Requirements:
   sleeper count and mole choice are never included.
 - `moleLocked` exposes only booleans (did you / did the opponent lock), never
   which piece.
+- `inCheck` (colour whose apparent King is attacked, or `null`) and
+  `endReason` are public and derived solely from `apparentColor`, so they are
+  identical for both seats and never encode `trueOwner`.
 
 The client view also carries the receiving player's legal moves (own pieces
-plus their own ready-to-activate sleepers) to drive the UI. Generating legal
-moves never reveals opponent secrets because it is computed per viewing player.
+plus their own ready-to-activate sleepers) to drive the UI. Because check
+legality is computed from `apparentColor` only, generating legal moves never
+reveals opponent secrets; it is computed per viewing player.
 
 ---
 
@@ -277,9 +343,13 @@ moves never reveals opponent secrets because it is computed per viewing player.
 
 1. **Bribe only genuinely loyal targets**: `trueOwner === apparentColor`
    required, so an opponent's existing mole cannot be re-bribed away.
-2. **No-legal-move draw**: with no check detection there is no stalemate; if the
-   side to move has no legal move (including activations), the game is a draw.
-3. **Castling ignores attacked squares** (no check knowledge).
+2. **Check/end detection**: check and pins use `apparentColor` only. If the side
+   to move has no legal move it is **checkmate** when in apparent check (the
+   opponent wins) and **stalemate** (draw) otherwise. Two Kings, or the
+   100-ply fifty-move clock, also draw.
+3. **Castling validates attacked squares**: full chess safety (not out of,
+   through, or into apparent check). A bribed Rook still castles normally
+   without revealing, because safety is judged by `apparentColor`.
 4. **Ply numbering**: the ply of the turn being played. White plys are odd,
    Black even; ply 1 is White's first turn after Phase 0. `bribedOnTurn`
    stores the ply of the bribe; moles store `-1`.

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   AUDIT_COST,
   BRIBE_COST,
+  isPinnedToApparentKing,
   opposite,
   squareName,
   type ClientGameView,
@@ -9,7 +10,7 @@ import {
   type PieceType,
   type SecretAction,
 } from '@traitors-gambit/engine';
-import { colorLabel, pieceName, statusText } from '../format';
+import { colorLabel, endReasonText, pieceName, statusText } from '../format';
 import type { RoomStatus } from '../useGame';
 import { Board } from './Board';
 import { MatchLog } from './MatchLog';
@@ -60,6 +61,7 @@ export function GameTable({
 
   const yourColor = view.yourColor;
   const myTurn = view.phase === 'playing' && view.turn === yourColor;
+  const yourKingInCheck = view.phase === 'playing' && view.inCheck === yourColor;
   const finished = view.phase === 'finished';
   const botGame = status?.isBotGame ?? false;
   const botLabel = status?.botDifficulty === 'casual' ? 'Casual' : 'Tactical';
@@ -91,8 +93,21 @@ export function GameTable({
     !piece.isRevealed &&
     !piece.secretlyOwned;
 
-  const canAuditPiece = (piece: ClientPiece): boolean =>
-    piece.apparentColor === yourColor && piece.canBeBribed && !piece.isRevealed;
+  const canAuditPiece = (piece: ClientPiece, square: number): boolean =>
+    piece.apparentColor === yourColor &&
+    piece.canBeBribed &&
+    !piece.isRevealed &&
+    !isPinnedToApparentKing(view.board, square);
+
+  // Does an audit candidate exist only because its owners are pinned? Drives the hint.
+  const hasPinnedAuditCandidate = view.board.some(
+    (piece, square) =>
+      piece !== null &&
+      piece.apparentColor === yourColor &&
+      piece.canBeBribed &&
+      !piece.isRevealed &&
+      isPinnedToApparentKing(view.board, square),
+  );
 
   const targets = new Set<number>(
     selected === null
@@ -105,7 +120,7 @@ export function GameTable({
       ? []
       : view.board.flatMap((piece, square) => {
           if (!piece) return [];
-          const eligible = stageMode === 'bribe' ? canBribePiece(piece) : canAuditPiece(piece);
+          const eligible = stageMode === 'bribe' ? canBribePiece(piece) : canAuditPiece(piece, square);
           return eligible ? [square] : [];
         }),
   );
@@ -156,7 +171,7 @@ export function GameTable({
       if (stageMode === 'bribe' && canBribePiece(piece)) {
         setStaged({ type: 'BRIBE', targetPieceId: piece.id });
         setStageMode(null);
-      } else if (stageMode === 'audit' && canAuditPiece(piece)) {
+      } else if (stageMode === 'audit' && canAuditPiece(piece, square)) {
         setStaged({ type: 'AUDIT', targetPieceId: piece.id });
         setStageMode(null);
       }
@@ -274,6 +289,9 @@ export function GameTable({
           <span className={`chip ${myTurn ? 'border-ember/50 text-ember' : ''} ${botThinking ? 'animate-pulse' : ''}`}>
             {turnText}
           </span>
+          {yourKingInCheck && (
+            <span className="chip animate-pulse border-blood/60 font-semibold text-blood">CHECK</span>
+          )}
           <span className="chip" title={connected ? 'Server connection live' : 'Reconnecting to the server'}>
             <span className={`h-2 w-2 rounded-full ${connected ? 'bg-emerald-400' : 'bg-blood'}`} />
             {connected ? 'Online' : 'Reconnecting'}
@@ -348,10 +366,17 @@ export function GameTable({
 
           {stageMode !== null && (
             <div className="flex w-full max-w-[min(72vh,640px)] animate-banner-in items-center justify-between gap-3 rounded-lg border border-ember/40 bg-ember/10 px-3.5 py-2.5">
-              <p className="text-sm text-ember">
-                Choose a {stageMode === 'bribe' ? 'bribable enemy piece' : 'piece to audit'} — highlighted
-                on the board.
-              </p>
+              <div>
+                <p className="text-sm text-ember">
+                  Choose a {stageMode === 'bribe' ? 'bribable enemy piece' : 'piece to audit'} — highlighted
+                  on the board.
+                </p>
+                {stageMode === 'audit' && hasPinnedAuditCandidate && (
+                  <p className="mt-0.5 text-[11px] text-parchment/45">
+                    Pieces pinned to your King cannot be audited.
+                  </p>
+                )}
+              </div>
               <button
                 type="button"
                 onClick={() => setStageMode(null)}
@@ -399,7 +424,7 @@ export function GameTable({
                 <div className="panel w-full max-w-sm p-6 text-center">
                   <p className="label text-ember/70">{statusText(view.status)}</p>
                   <h2 className="mt-1 font-display text-3xl text-parchment">{winnerText}</h2>
-                  {view.drawReason && <p className="mt-1 text-sm text-parchment/60">{view.drawReason}</p>}
+                  <p className="mt-1 text-sm text-parchment/60">{endReasonText(view.endReason, view.winner)}</p>
                   <p className="mt-2 text-xs text-parchment/50">
                     {view.winner === null
                       ? 'The board is settled.'
@@ -435,6 +460,11 @@ export function GameTable({
                 {squareName(view.lastMove.to)}
                 {view.lastMove.promotion ? ` = ${pieceName(view.lastMove.promotion)}` : ''}
               </span>
+              {view.lastMove.gaveCheckmate ? (
+                <span className="font-semibold text-blood"> #</span>
+              ) : view.lastMove.gaveCheck ? (
+                <span className="font-semibold text-ember"> +</span>
+              ) : null}
               {view.lastMove.isCastle && <span className="text-parchment/35"> · castling</span>}
               {view.lastMove.isBetrayal && <span className="text-blood/80"> · betrayal</span>}
             </p>
