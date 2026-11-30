@@ -12,11 +12,14 @@ import {
   TURN_INCOME,
 } from './constants';
 import { legalMovesForPlayer, isHomeRankPawn } from './moves';
+import { publicPositionKey } from './position';
 import { countSleepers, findPieceById } from './sleepers';
 import { createInitialState } from './setup';
 import type {
   ClientGameView,
   Color,
+  DrawReason,
+  EndReason,
   GameState,
   LastMove,
   LogEntry,
@@ -234,13 +237,22 @@ function resolveSecretAction(
   }
 }
 
-function endDraw(state: GameState, reason: string, endReason: string): void {
+function endDraw(state: GameState, reason: DrawReason, endReason: EndReason): void {
   state.phase = 'finished';
   state.status = 'draw';
   state.winner = null;
   state.drawReason = reason;
   state.endReason = endReason;
   pushLog(state, { kind: 'draw', actor: state.turn, text: `Draw: ${reason}`, visibility: 'public' });
+}
+
+function endThreefoldRepetition(state: GameState): void {
+  state.phase = 'finished';
+  state.status = 'draw';
+  state.winner = null;
+  state.drawReason = 'threefold-repetition';
+  state.endReason = 'threefold-repetition';
+  pushLog(state, { kind: 'draw', actor: state.turn, text: 'Draw by threefold repetition.', visibility: 'public' });
 }
 
 function finishWin(state: GameState, winner: Color, text: string): void {
@@ -323,6 +335,7 @@ function resolveTurn(state: GameState, color: Color, payload: TurnPayload): Turn
     gaveCheckmate: false,
   };
   state.lastMove = lastMove;
+  state.lastMovesByColor[color] = lastMove;
 
   if (captured) {
     report.capturedPieceId = captured.id;
@@ -356,6 +369,11 @@ function resolveTurn(state: GameState, color: Color, payload: TurnPayload): Turn
   state.turn = opposite(color);
   state.ply += 1;
 
+  // Count the public position reached by this completed turn (move + secret
+  // action). Driven purely by apparent colours, so hidden spies never shift it.
+  const positionKey = publicPositionKey(state);
+  state.positionCounts[positionKey] = (state.positionCounts[positionKey] ?? 0) + 1;
+
   const nextColor = state.turn;
   const nextInCheck = isKingInApparentCheck(state.board, nextColor);
   const nextMoveCount = legalMovesForPlayer(state, nextColor).length;
@@ -373,6 +391,8 @@ function resolveTurn(state: GameState, color: Color, payload: TurnPayload): Turn
     const pieceCount = state.board.reduce((count, piece) => (piece ? count + 1 : count), 0);
     if (pieceCount === 2) {
       endDraw(state, 'insufficient-material', 'insufficient-material');
+    } else if (state.positionCounts[positionKey] >= 3) {
+      endThreefoldRepetition(state);
     } else if (state.halfmoveClock >= FIFTY_MOVE_PLIES) {
       endDraw(state, 'fifty-move', 'fifty-move');
     }

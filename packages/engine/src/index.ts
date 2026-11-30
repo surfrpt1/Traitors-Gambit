@@ -12,6 +12,8 @@ export {
 } from './check';
 export type { ApparentPiece } from './check';
 export { sanitizeStateForPlayer } from './sanitize';
+export { publicPositionKey } from './position';
+export type { PublicPositionView } from './position';
 export { createInitialState, makePiece } from './setup';
 export { createStateFromPosition } from './testkit';
 export { chooseBotMole, chooseBotTurn } from './bot';

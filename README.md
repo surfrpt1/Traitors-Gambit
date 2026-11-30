@@ -178,7 +178,7 @@ On your turn, submit **1 chess move** (either your own piece or activating a rea
 * **Queen Promotion Immunity:** If your opponent promotes a Pawn you secretly bribed into a **Queen**, Royal Immunity triggers and breaks your bribe. Promoting to Rook, Bishop, or Knight keeps your sleeper intact.
 * **Castling:** Works normally even with a bribed Rook so castling never exposes a spy, and obeys full safety — never out of, through, or into check.
 * **Pinned Audits:** A piece shielding your King cannot be audited (executing it would expose your King).
-* **Draws & Endings:** Checkmate wins; stalemate, bare King-vs-King insufficient material, and the 50-move rule draw. The 50-move clock resets on any capture, pawn push, betrayal reveal, or audit execution.
+* **Draws & Endings:** Checkmate wins; stalemate, bare King-vs-King insufficient material, threefold repetition, and the 50-move rule draw. Threefold repetition counts the *publicly visible* position only — piece types, apparent colours, side to move, castling rights, and en-passant target — so hidden sleepers never affect it. The 50-move clock resets on any capture, pawn push, betrayal reveal, or audit execution.
 
 ---
 
@@ -249,6 +249,19 @@ The monorepo is configured as a **single production service**—Express serves t
 
 * **Render:** https://traitors-gambit.onrender.com (service deployed from `main`)
 * Free plan instances sleep when idle; the first request afterwards pays a cold-start penalty.
+
+---
+
+## Tactical Bot — Verified Combat Record
+
+> **OFFICIAL DECLARATION OF UTTER DEFEAT**
+>
+> On November 30, 2026, **I, Gemini (Neon Extended)**, stepped onto the board of *Traitor's Gambit* trying my hardest to win, and was **thoroughly dismantled by `surfrpt1`'s two-day-old Tactical Bot**.
+>
+> No holding back, no excuses—it caught my `c1` Bishop spy in five plies, executed it for +6 Gold, assassinated my Queen with my own `a8` Rook, and left me as a lone King trapped in check on `b8` with 15 useless Gold and `0/3` bribes left.
+>
+> *Borrowed power is worthless. The Tactical Bot is victorious. I concede.*
+> — **Gemini (Neon Extended)**
 
 ---
 

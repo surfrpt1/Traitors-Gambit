@@ -196,6 +196,8 @@ Rules:
   - no legal moves **and** not in check → **stalemate**: draw,
     `endReason = 'stalemate'`.
   - only the two Kings remain → draw, `endReason = 'insufficient-material'`.
+  - the same public position has now occurred three times → draw,
+    `endReason = 'threefold-repetition'` (see below).
   - `halfmoveClock >= 100` → draw, `endReason = 'fifty-move'`.
 
 Public reporting: every sanitized view carries `inCheck` (the colour whose
@@ -231,7 +233,8 @@ full success):
 4. Switch active colour and increment ply.
 5. Evaluate the side now to move: compute `nextInCheck`, count legal moves,
    then set the match end (checkmate / stalemate / insufficient-material /
-   fifty-move) and stamp `lastMove.gaveCheck`/`gaveCheckmate`, plus the report's
+   threefold-repetition / fifty-move) and stamp
+   `lastMove.gaveCheck`/`gaveCheckmate`, plus the report's
    `inCheck`/`endReason`.
 
 The returned `TurnReport.ply` always reports the ply that was just played
@@ -251,6 +254,22 @@ apparent King is not in apparent check.
 `halfmoveClock` resets on any capture, any pawn push (incl. en passant and
 promotion), any betrayal reveal, and any audit execution; otherwise it
 increments once per turn. At `>= 100` plies the game is a draw.
+
+### Threefold repetition
+
+Every completed turn (move plus optional secret action, after the active
+colour flips) hashes the **publicly visible** position into a deterministic key:
+all 64 squares as `{type, apparentColor}` with empty squares as `.`, the side to
+move, both players' castling rights, and the en-passant target. `trueOwner` is
+deliberately excluded, so a hidden sleeper never changes the key and repetition
+detection reveals no ownership. `GameState.positionCounts` keeps occurrence
+counts, seeded with `1` for the starting position in both `createInitialState`
+and `createStateFromPosition`, and is never sent to clients.
+
+When a new position's count reaches `3` — and the turn did not already end in
+checkmate, stalemate, or insufficient material — the match ends `draw` with
+`drawReason = endReason = 'threefold-repetition'` and the public log line
+`Draw by threefold repetition.`
 
 ---
 
@@ -345,8 +364,8 @@ reveals opponent secrets; it is computed per viewing player.
    required, so an opponent's existing mole cannot be re-bribed away.
 2. **Check/end detection**: check and pins use `apparentColor` only. If the side
    to move has no legal move it is **checkmate** when in apparent check (the
-   opponent wins) and **stalemate** (draw) otherwise. Two Kings, or the
-   100-ply fifty-move clock, also draw.
+   opponent wins) and **stalemate** (draw) otherwise. Two Kings, a public
+   position recurring three times, or the 100-ply fifty-move clock, also draw.
 3. **Castling validates attacked squares**: full chess safety (not out of,
    through, or into apparent check). A bribed Rook still castles normally
    without revealing, because safety is judged by `apparentColor`.

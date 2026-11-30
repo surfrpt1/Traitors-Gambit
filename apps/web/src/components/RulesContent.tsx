@@ -125,7 +125,7 @@ export function RulesContent({ density = 'page', initialOpen = [1], className = 
             </li>
             <li>
               You win by <span className="font-medium text-parchment/90">checkmate</span>. A match can also end by
-              stalemate, insufficient material, the 50-move rule, or resignation.
+              stalemate, insufficient material, threefold repetition, the 50-move rule, or resignation.
             </li>
             <li>
               Castling obeys full safety: you may not castle out of check, through an attacked square, or into
@@ -343,8 +343,9 @@ export function RulesContent({ density = 'page', initialOpen = [1], className = 
           </EdgeCase>
           <EdgeCase title="Draws">
             A 50-move clock ({FIFTY_MOVE_PLIES} plies) ends in a draw; it resets on a capture, a pawn push, a
-            betrayal reveal, or an audit execution. Stalemate (no legal move, not in check) and bare
-            King-vs-King insufficient material also draw.
+            betrayal reveal, or an audit execution. Stalemate (no legal move, not in check), bare King-vs-King
+            insufficient material, and threefold repetition (the same publicly visible position occurring three
+            times) also draw.
           </EdgeCase>
         </ul>,
       )}

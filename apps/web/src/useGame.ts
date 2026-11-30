@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   ClientGameView,
   Color,
+  EndReason,
   GameStatus,
   PieceType,
   SecretAction,
@@ -25,7 +26,7 @@ export interface PublicEvent {
   kind: 'betrayal' | 'audit-executed' | 'game-over';
   ply: number;
   status?: GameStatus;
-  reason?: string;
+  reason?: EndReason;
   betrayedPieceId?: string;
 }
 
@@ -281,7 +282,7 @@ export function useGame() {
   };
 }
 
-function describeStatus(status: GameStatus | undefined, reason?: string): string {
+function describeStatus(status: GameStatus | undefined, reason?: EndReason): string {
   switch (reason) {
     case 'resignation':
       return status === 'white-won' ? 'Black resigned — White wins.' : 'White resigned — Black wins.';
@@ -293,6 +294,8 @@ function describeStatus(status: GameStatus | undefined, reason?: string): string
       return 'Draw — only the two Kings remain.';
     case 'fifty-move':
       return 'Draw by the fifty-move rule.';
+    case 'threefold-repetition':
+      return 'Draw by threefold repetition — the same position appeared three times.';
   }
   if (status === 'white-won') return 'White wins the match.';
   if (status === 'black-won') return 'Black wins the match.';

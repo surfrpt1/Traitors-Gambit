@@ -11,6 +11,7 @@ import type { ClientGameView, ClientPiece, Color, GameState } from './types';
  */
 export function sanitizeStateForPlayer(state: GameState, playerColor: Color): ClientGameView {
   const opponent = opposite(playerColor);
+  const yourLastMove = state.lastMovesByColor[playerColor];
 
   const board: (ClientPiece | null)[] = state.board.map((piece) =>
     piece
@@ -57,6 +58,7 @@ export function sanitizeStateForPlayer(state: GameState, playerColor: Color): Cl
     },
     legalMoves: legalMovesForPlayer(state, playerColor),
     lastMove: state.lastMove ? { ...state.lastMove } : null,
+    yourLastMove: yourLastMove ? { ...yourLastMove } : null,
     log: state.log
       .filter((entry) => entry.visibility === 'public' || entry.privateTo === playerColor)
       .map((entry) => ({ ply: entry.ply, kind: entry.kind, actor: entry.actor, text: entry.text })),

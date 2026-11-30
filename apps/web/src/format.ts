@@ -1,4 +1,4 @@
-import { squareName, type Color, type GameStatus, type PieceType } from '@traitors-gambit/engine';
+import { squareName, type Color, type EndReason, type GameStatus, type PieceType } from '@traitors-gambit/engine';
 
 export const PIECE_NAMES: Record<PieceType, string> = {
   pawn: 'Pawn',
@@ -34,7 +34,7 @@ export function statusText(status: GameStatus | string | undefined): string {
   }
 }
 
-export function endReasonText(reason: string | null | undefined, winner: Color | null): string {
+export function endReasonText(reason: EndReason | null | undefined, winner: Color | null): string {
   switch (reason) {
     case 'checkmate':
       return 'Checkmate';
@@ -44,6 +44,8 @@ export function endReasonText(reason: string | null | undefined, winner: Color |
       return 'Draw — insufficient material';
     case 'fifty-move':
       return 'Draw — fifty-move rule';
+    case 'threefold-repetition':
+      return 'Threefold repetition';
     case 'resignation':
       return winner ? `${winner === 'white' ? 'Black' : 'White'} resigned` : 'Resignation';
     default:

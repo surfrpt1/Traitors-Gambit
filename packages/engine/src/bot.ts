@@ -396,26 +396,199 @@ function applyApparentReply(
   return next;
 }
 
+interface ApparentReply {
+  from: Square;
+  to: Square;
+}
+
+/** En-passant target created by a move on an arbitrary public board. */
+function epTargetAfter(board: (ClientPiece | null)[], from: Square, to: Square): Square | null {
+  const piece = board[from];
+  if (piece && piece.type === 'pawn' && Math.abs(rankOf(to) - rankOf(from)) === 2) {
+    return (from + to) / 2;
+  }
+  return null;
+}
+
+/** Every apparent-legal reply for `color` on a simulated board. */
+function apparentRepliesOnBoard(
+  board: (ClientPiece | null)[],
+  color: Color,
+  epTarget: Square | null,
+): ApparentReply[] {
+  const replies: ApparentReply[] = [];
+  for (let from = 0; from < 64; from += 1) {
+    const piece = board[from];
+    if (!piece || piece.apparentColor !== color) continue;
+    for (const to of pseudoTargets(board, from, piece, epTarget)) {
+      const target = board[to];
+      if (target && target.apparentColor === color) continue;
+      if (target && target.type === 'king') continue;
+      if (isKingInApparentCheck(applyApparentReply(board, from, to, piece, epTarget), color)) continue;
+      replies.push({ from, to });
+    }
+  }
+  return replies;
+}
+
 /**
  * Does `replyColor` have any apparent-legal reply after the bot's `firstMove`?
  * Uses only publicly visible pieces, so a hidden enemy sleeper never counts.
  */
 function hasApparentLegalReply(view: ClientGameView, firstMove: MoveOption, replyColor: Color): boolean {
   const board = simulatePublicBoardAfterMove(view, firstMove, view.yourColor).board;
-  const epTarget = enPassantAfterMove(view, firstMove);
+  return apparentRepliesOnBoard(board, replyColor, enPassantAfterMove(view, firstMove)).length > 0;
+}
+
+/** Does `color` have a checking move here that leaves the opponent no reply? */
+function hasMateInOneOnBoard(board: (ClientPiece | null)[], color: Color, epTarget: Square | null): boolean {
+  const enemy = opponent(color);
   for (let from = 0; from < 64; from += 1) {
     const piece = board[from];
-    if (!piece || piece.apparentColor !== replyColor) continue;
+    if (!piece || piece.apparentColor !== color) continue;
     for (const to of pseudoTargets(board, from, piece, epTarget)) {
       const target = board[to];
-      if (target && target.apparentColor === replyColor) continue;
+      if (target && target.apparentColor === color) continue;
       if (target && target.type === 'king') continue;
-      if (!isKingInApparentCheck(applyApparentReply(board, from, to, piece, epTarget), replyColor)) {
-        return true;
-      }
+      const next = applyApparentReply(board, from, to, piece, epTarget);
+      if (isKingInApparentCheck(next, color)) continue;
+      if (!isKingInApparentCheck(next, enemy)) continue;
+      const nextEp = epTargetAfter(board, from, to);
+      if (apparentRepliesOnBoard(next, enemy, nextEp).length === 0) return true;
     }
   }
   return false;
+}
+
+function pieceCountOf(board: (ClientPiece | null)[]): number {
+  return board.reduce((count, piece) => (piece ? count + 1 : count), 0);
+}
+
+function materialScoreOnBoard(board: (ClientPiece | null)[], color: Color): number {
+  let total = 0;
+  for (const piece of board) {
+    if (!piece || piece.type === 'king') continue;
+    total += piece.apparentColor === color ? PIECE_VALUE[piece.type] : -PIECE_VALUE[piece.type];
+  }
+  return total;
+}
+
+/**
+ * Static score of a won endgame from `color`'s point of view: material first,
+ * then herding the enemy King to the edge, marching the own King in, and
+ * squeezing escape squares without ever stalemating. Draws are scored as
+ * losses because the bot is already winning.
+ */
+function endgameEval(board: (ClientPiece | null)[], color: Color, epTarget: Square | null): number {
+  const enemy = opponent(color);
+  const ownKing = findKing(board, color);
+  const enemyKing = findKing(board, enemy);
+  let score = materialScoreOnBoard(board, color) * 2;
+
+  if (ownKing === null || enemyKing === null) return score;
+  if (pieceCountOf(board) === 2) return -600;
+
+  if (isKingInApparentCheck(board, color) && apparentRepliesOnBoard(board, color, epTarget).length === 0) {
+    return -10000;
+  }
+
+  if (!isKingInApparentCheck(board, enemy) && apparentRepliesOnBoard(board, enemy, epTarget).length === 0) {
+    return -600;
+  }
+
+  const edge = Math.max(Math.abs(fileOf(enemyKing) - 3.5), Math.abs(rankOf(enemyKing) - 3.5));
+  score += (edge - 0.5) * 2.2;
+  score += (3.5 - nearestCornerDistance(enemyKing)) * 1.2;
+  score += Math.max(0, 14 - manhattan(ownKing, enemyKing)) * 1.0;
+  // The mating net needs the own King a knight's move from an edge-bound King,
+  // not parked in direct opposition (which only forces stalemate).
+  if (isKnightMove(ownKing, enemyKing)) score += 2.0;
+  score += confinementBonus(board, color, enemyKing);
+  score += (6 - Math.min(apparentRepliesOnBoard(board, enemy, epTarget).length, 6)) * 0.5;
+  return score;
+}
+
+/**
+ * Two-ply endgame selection for tactical play: for every legal bot move, take
+ * the opponent's *best* (score-minimising) apparent reply and keep the move
+ * whose worst case is highest. This is what lets the bot give up a tempo to
+ * avoid stalemate and convert K+Q / K+R instead of shuffling.
+ */
+function chooseEndgameMove(view: ClientGameView, moves: MoveOption[]): MoveOption | null {
+  if (pieceCountOf(view.board) > 6) return null;
+  const color = view.yourColor;
+  const enemy = opponent(color);
+  const previous = view.yourLastMove;
+
+  let best: { move: MoveOption; value: number } | null = null;
+  for (const move of moves) {
+    const piece = view.board[move.from];
+    if (!piece) continue;
+    // When winning, never undo our own last move (the classic repetition loop).
+    if (previous && previous.pieceType === piece.type && move.from === previous.to && move.to === previous.from) {
+      continue;
+    }
+
+    const sim = simulatePublicBoardAfterMove(view, move, color);
+    if (isKingInApparentCheck(sim.board, color)) continue;
+    const ep1 = enPassantAfterMove(view, move);
+    const replies = apparentRepliesOnBoard(sim.board, enemy, ep1);
+    if (replies.length === 0) {
+      if (isKingInApparentCheck(sim.board, enemy)) return move;
+      continue; // stalemate — never
+    }
+
+    let worst = Infinity;
+    for (const reply of replies) {
+      const replyPiece = sim.board[reply.from];
+      if (!replyPiece) continue;
+      const replied = applyApparentReply(sim.board, reply.from, reply.to, replyPiece, ep1);
+      const value = endgameEval(replied, color, epTargetAfter(sim.board, reply.from, reply.to));
+      if (value < worst) worst = value;
+    }
+    // Tiny ply-dependent tie-break: an exactly flat plateau (rook shuffles,
+    // queen triangulation) would otherwise pick the same move every visit and
+    // drift into threefold repetition.
+    const tie = ((view.ply * 2654435761) ^ (move.from * 40503) ^ (move.to * 2246822519)) >>> 0;
+    const value = worst + (tie % 1000) / 100000;
+    if (best === null || value > best.value) best = { move, value };
+  }
+  return best?.move ?? null;
+}
+
+/**
+ * Forced mate in two: every apparent opponent reply must leave the bot a
+ * mate-in-one. Only worth the search in sparse endgames (<= 6 pieces).
+ */
+function findMateInTwo(view: ClientGameView, moves: MoveOption[]): MoveOption | null {
+  if (pieceCountOf(view.board) > 6) return null;
+  const color = view.yourColor;
+  const enemy = opponent(color);
+
+  for (const first of moves) {
+    const sim = simulatePublicBoardAfterMove(view, first, color);
+    const ep1 = enPassantAfterMove(view, first);
+    if (isKingInApparentCheck(sim.board, color)) continue;
+    const replies = apparentRepliesOnBoard(sim.board, enemy, ep1);
+    if (replies.length === 0) continue;
+
+    let forced = true;
+    for (const reply of replies) {
+      const piece = sim.board[reply.from];
+      if (!piece) {
+        forced = false;
+        break;
+      }
+      const replied = applyApparentReply(sim.board, reply.from, reply.to, piece, ep1);
+      const ep2 = epTargetAfter(sim.board, reply.from, reply.to);
+      if (!hasMateInOneOnBoard(replied, color, ep2)) {
+        forced = false;
+        break;
+      }
+    }
+    if (forced) return first;
+  }
+  return null;
 }
 
 function givesCheck(view: ClientGameView, move: MoveOption, targetColor: Color): boolean {
@@ -437,6 +610,75 @@ function materialAdvantage(view: ClientGameView): number {
   return total;
 }
 
+function manhattan(a: Square, b: Square): number {
+  return Math.abs(fileOf(a) - fileOf(b)) + Math.abs(rankOf(a) - rankOf(b));
+}
+
+/** Are two squares a chess knight's move apart? */
+function isKnightMove(a: Square, b: Square): boolean {
+  const df = Math.abs(fileOf(a) - fileOf(b));
+  const dr = Math.abs(rankOf(a) - rankOf(b));
+  return (df === 1 && dr === 2) || (df === 2 && dr === 1);
+}
+
+/** Chebyshev distance from a square to the nearest corner (0 at a corner). */
+function nearestCornerDistance(square: Square): number {
+  const file = fileOf(square);
+  const rank = rankOf(square);
+  const corner = (f: number, r: number) => Math.max(Math.abs(file - f), Math.abs(rank - r));
+  return Math.min(corner(0, 0), corner(0, 7), corner(7, 0), corner(7, 7));
+}
+
+/**
+ * K+R technique: a rook on the enemy King's rank or file at distance >= 2 cuts
+ * the board in half. Reward the cut plus how far the enemy King has been driven
+ * toward the edge behind the rook — this stops the bot shuffling the rook while
+ * the lone King wanders.
+ */
+function confinementBonus(board: (ClientPiece | null)[], color: Color, enemyKing: Square): number {
+  let cutter: Square | null = null;
+  for (let square = 0; square < 64; square += 1) {
+    const piece = board[square];
+    if (!piece || piece.apparentColor !== color) continue;
+    if (piece.type !== 'rook' && piece.type !== 'queen') continue;
+    if (cutter === null || PIECE_VALUE[piece.type] > PIECE_VALUE[board[cutter]!.type]) cutter = square;
+  }
+  if (cutter === null) return 0;
+
+  const cf = fileOf(cutter);
+  const cr = rankOf(cutter);
+  const kf = fileOf(enemyKing);
+  const kr = rankOf(enemyKing);
+  if (cf === kf && Math.abs(cr - kr) >= 2) {
+    const edgeRank = cr > kr ? 0 : 7;
+    return 1.2 + (7 - Math.abs(kr - edgeRank)) * 0.5;
+  }
+  if (cr === kr && Math.abs(cf - kf) >= 2) {
+    const edgeFile = cf > kf ? 0 : 7;
+    return 1.2 + (7 - Math.abs(kf - edgeFile)) * 0.5;
+  }
+  return 0;
+}
+
+function apparentNonKingCount(view: ClientGameView, color: Color): number {
+  let count = 0;
+  for (const piece of view.board) {
+    if (piece && piece.type !== 'king' && piece.apparentColor === color) count += 1;
+  }
+  return count;
+}
+
+/**
+ * A materially won, near-bare endgame (K+Q vs K, K+R vs K, K+Q+P vs K, …) where
+ * the correct plan is to drive the enemy King to the edge and march the own
+ * King up to support mate.
+ */
+function isWinningEndgame(view: ClientGameView): boolean {
+  if (materialAdvantage(view) < 5) return false;
+  if (apparentNonKingCount(view, opponent(view.yourColor)) > 1) return false;
+  return apparentNonKingCount(view, view.yourColor) <= 2;
+}
+
 function scoreMove(view: ClientGameView, move: MoveOption): number {
   const color = view.yourColor;
   const enemy = opponent(color);
@@ -446,6 +688,7 @@ function scoreMove(view: ClientGameView, move: MoveOption): number {
   const sim = simulatePublicBoardAfterMove(view, move, color);
   const opponentKing = findKing(sim.board, enemy);
   const ownKing = findKing(sim.board, color);
+  const endgame = isWinningEndgame(view);
 
   let score = 0;
 
@@ -453,8 +696,14 @@ function scoreMove(view: ClientGameView, move: MoveOption): number {
     score += PIECE_VALUE[sim.captured.type] * 1.1 + 0.5;
   }
 
-  // A safe check keeps the initiative; checkmate itself is handled earlier.
-  if (isKingInApparentCheck(sim.board, enemy)) score += 0.7;
+  // A safe check keeps the initiative mid-game; checkmate itself is handled
+  // earlier. In a won endgame a lone check only shuffles the enemy King, so it
+  // earns nothing while the bot's own King is still too far away to follow up.
+  if (isKingInApparentCheck(sim.board, enemy)) {
+    const ownKingFar =
+      ownKing !== null && opponentKing !== null && manhattan(ownKing, opponentKing) > 3;
+    if (!(endgame && ownKingFar)) score += 0.7;
+  }
 
   if (move.promotion) score += move.promotion === 'queen' ? 8 : 3;
   if (CENTER_SQUARES.has(move.to) && piece.type !== 'king') score += 0.35;
@@ -482,6 +731,42 @@ function scoreMove(view: ClientGameView, move: MoveOption): number {
     } else if (current.apparentColor === enemy && current.type !== 'king') {
       if (ownAttacks.has(square) && !enemyAttacks.has(square)) score += PIECE_VALUE[current.type] * 0.18;
     }
+  }
+
+  // Mop-up plan for won endgames: herd the enemy King to the edge, walk our own
+  // King up to support mate, and squeeze its escape squares — without ever
+  // handing it a stalemate.
+  if (endgame && opponentKing !== null) {
+    const enemyFile = fileOf(opponentKing);
+    const enemyRank = rankOf(opponentKing);
+    const edgeDistance = Math.max(Math.abs(enemyFile - 3.5), Math.abs(enemyRank - 3.5));
+    score += (edgeDistance - 0.5) * 1.8;
+    score += (3.5 - nearestCornerDistance(opponentKing)) * 0.6;
+    score += confinementBonus(sim.board, color, opponentKing) * 0.6;
+    if (ownKing !== null) {
+      score += Math.max(0, 14 - manhattan(ownKing, opponentKing)) * 0.5;
+      if (isKnightMove(ownKing, opponentKing)) score += 1.0;
+    }
+    const replies = apparentRepliesOnBoard(sim.board, enemy, epTargetAfter(view.board, move.from, move.to));
+    if (replies.length === 0) {
+      if (!isKingInApparentCheck(sim.board, enemy)) score -= 1000;
+    } else {
+      score += (6 - Math.min(replies.length, 6)) * 0.3;
+    }
+  }
+
+  // When winning, never re-create a position the bot just left: a direct
+  // reversal (e.g. Qe5→Qd5→Qe5) is exactly how a won game drifts into a
+  // threefold-repetition draw.
+  const previous = view.yourLastMove;
+  if (
+    materialAdvantage(view) >= 3 &&
+    previous &&
+    previous.pieceType === piece.type &&
+    move.from === previous.to &&
+    move.to === previous.from
+  ) {
+    score -= endgame ? 4 : 1.5;
   }
 
   if (sim.wasDisguised) {
@@ -697,6 +982,20 @@ export function chooseBotTurn(view: ClientGameView, difficulty: BotDifficulty = 
     if (givesCheck(view, move, enemy) && !hasApparentLegalReply(view, move, enemy)) {
       return { move: { ...move } };
     }
+  }
+
+  // In sparse endgames, look one opponent reply ahead so `tactical` converts
+  // forced K+Q / K+R mates instead of shuffling.
+  if (difficulty === 'tactical') {
+    const mateInTwo = findMateInTwo(view, moves);
+    if (mateInTwo) return { move: { ...mateInTwo } };
+  }
+
+  // Won endgames: two-ply minimax so `tactical` converts K+Q / K+R instead of
+  // shuffling into a repetition, hanging the queen, or stalemating.
+  if (difficulty === 'tactical' && isWinningEndgame(view)) {
+    const endgameMove = chooseEndgameMove(view, moves);
+    if (endgameMove) return { move: { ...endgameMove } };
   }
 
   // Hard survival filter: never walk into an attacked square while a safe move

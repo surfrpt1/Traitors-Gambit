@@ -21,6 +21,12 @@ export type GamePhase = 'mole-selection' | 'playing' | 'finished';
 
 export type GameStatus = 'mole-selection' | 'active' | 'white-won' | 'black-won' | 'draw';
 
+/** Why a finished match ended level. */
+export type DrawReason = 'stalemate' | 'insufficient-material' | 'fifty-move' | 'threefold-repetition';
+
+/** Machine-readable finish reason once a match is over. */
+export type EndReason = 'checkmate' | 'resignation' | DrawReason;
+
 export interface CastlingRights {
   kingSide: boolean;
   queenSide: boolean;
@@ -71,9 +77,9 @@ export interface GameState {
   phase: GamePhase;
   status: GameStatus;
   winner: Color | null;
-  drawReason: string | null;
+  drawReason: DrawReason | null;
   /** Machine-readable finish reason once the game ends; null while active. */
-  endReason: string | null;
+  endReason: EndReason | null;
   board: (Piece | null)[];
   turn: Color;
   /** Current half-turn number; ply 1 is White's first turn after Phase 0. */
@@ -88,6 +94,14 @@ export interface GameState {
   /** piece id chosen by each player as their pre-game mole. */
   moles: Partial<Record<Color, string>>;
   lastMove: LastMove | null;
+  /** Most recent completed move by each colour (public). */
+  lastMovesByColor: Record<Color, LastMove | null>;
+  /**
+   * Public-position occurrence counts, keyed by `publicPositionKey`. Derived
+   * only from apparent colours, so it never holds hidden ownership and is
+   * never sent to clients.
+   */
+  positionCounts: Record<string, number>;
   log: LogEntry[];
 }
 
@@ -149,8 +163,8 @@ export interface ClientGameView {
   phase: GamePhase;
   status: GameStatus;
   winner: Color | null;
-  drawReason: string | null;
-  endReason: string | null;
+  drawReason: DrawReason | null;
+  endReason: EndReason | null;
   turn: Color;
   ply: number;
   board: (ClientPiece | null)[];
@@ -168,5 +182,7 @@ export interface ClientGameView {
   moleLocked: { you: boolean; opponent: boolean };
   legalMoves: MoveOption[];
   lastMove: LastMove | null;
+  /** This viewer's own previous move, public to everyone but surfaced for the bot. */
+  yourLastMove: LastMove | null;
   log: ClientLogEntry[];
 }

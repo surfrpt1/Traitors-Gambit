@@ -231,6 +231,61 @@ describe('chooseBotTurn: secret actions', () => {
   });
 });
 
+describe('chooseBotTurn: winning endgames', () => {
+  it('mates K+Q vs a lone King within 30 plies instead of shuffling', () => {
+    const engine = engineFrom({
+      pieces: [
+        { id: 'wk', square: 'f1', type: 'king', color: 'white' },
+        { id: 'wq', square: 'd1', type: 'queen', color: 'white' },
+        { id: 'bk', square: 'b8', type: 'king', color: 'black' },
+      ],
+      turn: 'white',
+      ply: 1,
+    });
+
+    const random = mulberry32(0x5eed);
+    let plies = 0;
+    while (engine.getState().phase === 'playing' && plies < 30) {
+      const color = engine.getState().turn;
+      const difficulty: BotDifficulty = color === 'white' ? 'tactical' : 'casual';
+      engine.applyTurn(color, chooseBotTurn(engine.sanitize(color), difficulty, random));
+      plies += 1;
+    }
+
+    const state = engine.getState();
+    expect(plies).toBeLessThanOrEqual(30);
+    expect(state.status).toBe('white-won');
+    expect(state.endReason).toBe('checkmate');
+  });
+
+  it('mates K+R vs a lone King without shuffling into a repetition draw', () => {
+    const engine = engineFrom({
+      pieces: [
+        { id: 'wk', square: 'a1', type: 'king', color: 'white' },
+        { id: 'wr', square: 'h1', type: 'rook', color: 'white' },
+        { id: 'bk', square: 'd4', type: 'king', color: 'black' },
+      ],
+      turn: 'white',
+      gold: { black: 0 },
+      paidBribesUsed: { black: 3 },
+    });
+
+    const random = mulberry32(5 * 7919 + 17);
+    let plies = 0;
+    while (engine.getState().phase === 'playing' && plies < 40) {
+      const color = engine.getState().turn;
+      const difficulty: BotDifficulty = color === 'white' ? 'tactical' : 'casual';
+      engine.applyTurn(color, chooseBotTurn(engine.sanitize(color), difficulty, random));
+      plies += 1;
+    }
+
+    const state = engine.getState();
+    expect(plies).toBeLessThanOrEqual(40);
+    expect(state.status).toBe('white-won');
+    expect(state.endReason).toBe('checkmate');
+  });
+});
+
 describe('bot vs bot fuzz', () => {
   it('plays 15 full games without a single engine error', () => {
     for (let seed = 1; seed <= 15; seed += 1) {

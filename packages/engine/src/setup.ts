@@ -1,5 +1,6 @@
 import { squareIndex, squareName } from './board';
 import { STARTING_GOLD } from './constants';
+import { publicPositionKey } from './position';
 import type { Color, GameState, Piece, PieceType } from './types';
 
 const BACK_RANK: readonly PieceType[] = ['rook', 'knight', 'bishop', 'queen', 'king', 'bishop', 'knight', 'rook'];
@@ -27,7 +28,7 @@ export function createInitialState(gameId = 'local'): GameState {
     board[squareIndex(file, 7)] = makePiece(BACK_RANK[file], 'black', squareIndex(file, 7));
   }
 
-  return {
+  const state: GameState = {
     gameId,
     phase: 'mole-selection',
     status: 'mole-selection',
@@ -47,6 +48,10 @@ export function createInitialState(gameId = 'local'): GameState {
     halfmoveClock: 0,
     moles: {},
     lastMove: null,
+    lastMovesByColor: { white: null, black: null },
+    positionCounts: {},
     log: [],
   };
+  state.positionCounts[publicPositionKey(state)] = 1;
+  return state;
 }

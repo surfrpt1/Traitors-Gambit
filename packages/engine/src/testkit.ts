@@ -1,9 +1,12 @@
 import { parseSquare } from './board';
 import { STARTING_GOLD } from './constants';
+import { publicPositionKey } from './position';
 import { makePiece } from './setup';
 import type {
   CastlingRights,
   Color,
+  DrawReason,
+  EndReason,
   GamePhase,
   GameState,
   GameStatus,
@@ -37,8 +40,8 @@ export interface PositionSpec {
   phase?: GamePhase;
   status?: GameStatus;
   winner?: Color | null;
-  drawReason?: string | null;
-  endReason?: string | null;
+  drawReason?: DrawReason | null;
+  endReason?: EndReason | null;
   enPassantTarget?: Square | string | null;
   halfmoveClock?: number;
   moles?: Partial<Record<Color, string>>;
@@ -70,7 +73,7 @@ export function createStateFromPosition(spec: PositionSpec): GameState {
   });
 
   const phase = spec.phase ?? 'playing';
-  return {
+  const state: GameState = {
     gameId: spec.gameId ?? 'test',
     phase,
     status: spec.status ?? (phase === 'mole-selection' ? 'mole-selection' : phase === 'finished' ? 'draw' : 'active'),
@@ -90,6 +93,10 @@ export function createStateFromPosition(spec: PositionSpec): GameState {
     halfmoveClock: spec.halfmoveClock ?? 0,
     moles: spec.moles ?? {},
     lastMove: spec.lastMove ?? null,
+    lastMovesByColor: { white: spec.lastMove?.actor === 'white' ? spec.lastMove : null, black: spec.lastMove?.actor === 'black' ? spec.lastMove : null },
+    positionCounts: {},
     log: spec.log ?? [],
   };
+  state.positionCounts[publicPositionKey(state)] = 1;
+  return state;
 }
