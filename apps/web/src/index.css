@@ -68,3 +68,31 @@
     background: #2c3b57;
   }
 }
+
+@keyframes last-move-settle {
+  from {
+    stroke-opacity: 0.72;
+  }
+  to {
+    stroke-opacity: 0.5;
+  }
+}
+
+@keyframes last-move-settle-betrayal {
+  from {
+    stroke-opacity: 0.8;
+  }
+  to {
+    stroke-opacity: 0.58;
+  }
+}
+
+.last-move-arrow {
+  stroke-opacity: 0.5;
+  animation: last-move-settle 900ms ease-out;
+}
+
+.last-move-arrow.is-betrayal {
+  stroke-opacity: 0.58;
+  animation-name: last-move-settle-betrayal;
+}

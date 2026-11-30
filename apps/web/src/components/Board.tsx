@@ -1,6 +1,8 @@
 import { Fragment } from 'react';
 import {
   FILES,
+  fileOf,
+  rankOf,
   squareIndex,
   squareName,
   type ClientGameView,
@@ -26,6 +28,18 @@ interface BoardProps {
 const LIGHT = '#cbc2ac';
 const DARK = '#3c465c';
 
+const ARROW_START_INSET = 20;
+const ARROW_TIP_INSET = 18;
+
+// Board-space centers (800x800 viewBox), matching the grid orientation exactly.
+function squareCenter(square: number, whiteView: boolean): { x: number; y: number } {
+  const file = fileOf(square);
+  const rank = rankOf(square);
+  return whiteView
+    ? { x: file * 100 + 50, y: (7 - rank) * 100 + 50 }
+    : { x: (7 - file) * 100 + 50, y: rank * 100 + 50 };
+}
+
 function pieceLabel(piece: ClientPiece): string {
   return `${piece.apparentColor} ${piece.type}${piece.isRevealed ? ' (revealed traitor)' : ''}${
     piece.secretlyOwned ? ' (your sleeper)' : ''
@@ -49,9 +63,28 @@ export function Board({
   const files = whiteView ? [0, 1, 2, 3, 4, 5, 6, 7] : [7, 6, 5, 4, 3, 2, 1, 0];
   const molePhase = view.phase === 'mole-selection';
 
+  const arrow = (() => {
+    if (!view.lastMove) return null;
+    const from = squareCenter(view.lastMove.from, whiteView);
+    const to = squareCenter(view.lastMove.to, whiteView);
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    const length = Math.hypot(dx, dy) || 1;
+    const ux = dx / length;
+    const uy = dy / length;
+    return {
+      key: `${view.ply}-${view.lastMove.from}-${view.lastMove.to}`,
+      betrayal: view.lastMove.isBetrayal,
+      x1: from.x + ux * ARROW_START_INSET,
+      y1: from.y + uy * ARROW_START_INSET,
+      x2: to.x - ux * ARROW_TIP_INSET,
+      y2: to.y - uy * ARROW_TIP_INSET,
+    };
+  })();
+
   return (
     <div className="w-full max-w-[min(72vh,640px)] select-none">
-      <div className="grid grid-cols-[1.5rem_repeat(8,minmax(0,1fr))] overflow-hidden rounded-lg shadow-[0_25px_70px_rgba(0,0,0,0.55)] ring-1 ring-line/90">
+      <div className="relative grid grid-cols-[1.5rem_repeat(8,minmax(0,1fr))] overflow-hidden rounded-lg shadow-[0_25px_70px_rgba(0,0,0,0.55)] ring-1 ring-line/90">
         {ranks.map((rank) => (
           <Fragment key={rank}>
             <div className="flex items-center justify-center bg-panel/60 font-mono text-[11px] text-parchment/40">
@@ -154,6 +187,51 @@ export function Board({
             })}
           </Fragment>
         ))}
+        {arrow && (
+          <div
+            key={arrow.key}
+            aria-hidden="true"
+            className="pointer-events-none absolute left-6 top-0 z-30 aspect-square w-[calc(100%-1.5rem)]"
+          >
+            <svg viewBox="0 0 800 800" className="h-full w-full">
+              <defs>
+                <marker
+                  id="lm-arrow-amber"
+                  viewBox="0 0 10 10"
+                  refX="8.5"
+                  refY="5"
+                  markerWidth="2.6"
+                  markerHeight="2.6"
+                  orient="auto"
+                >
+                  <path d="M0,0 L10,5 L0,10 z" fill="rgba(245, 158, 11, 0.82)" />
+                </marker>
+                <marker
+                  id="lm-arrow-blood"
+                  viewBox="0 0 10 10"
+                  refX="8.5"
+                  refY="5"
+                  markerWidth="2.6"
+                  markerHeight="2.6"
+                  orient="auto"
+                >
+                  <path d="M0,0 L10,5 L0,10 z" fill="rgba(239, 68, 68, 0.86)" />
+                </marker>
+              </defs>
+              <line
+                x1={arrow.x1}
+                y1={arrow.y1}
+                x2={arrow.x2}
+                y2={arrow.y2}
+                stroke={arrow.betrayal ? 'rgba(239, 68, 68, 0.80)' : 'rgba(245, 158, 11, 0.72)'}
+                strokeWidth={15}
+                strokeLinecap="round"
+                markerEnd={`url(#${arrow.betrayal ? 'lm-arrow-blood' : 'lm-arrow-amber'})`}
+                className={`last-move-arrow${arrow.betrayal ? ' is-betrayal' : ''}`}
+              />
+            </svg>
+          </div>
+        )}
         <div className="bg-panel/60" />
         {files.map((file) => (
           <div

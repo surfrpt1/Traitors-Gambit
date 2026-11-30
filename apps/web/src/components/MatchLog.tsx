@@ -26,26 +26,46 @@ function tone(kind: LogKind): string {
 
 export function MatchLog({ log }: { log: ClientLogEntry[] }) {
   const logContainerRef = useRef<HTMLDivElement | null>(null);
-  const stickToBottom = useRef(true);
+  const shouldAutoScrollRef = useRef(true);
 
-  // Keep new dispatches inside the log box. scrollIntoView would also scroll the
-  // page viewport, pulling the board off-screen on stacked layouts.
+  const pinToBottom = () => {
+    const el = logContainerRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  };
+
+  // Pin on mount (fresh match, or returning to the Action Log tab, which remounts
+  // this component) and whenever a dispatch is appended while the reader is at the
+  // bottom. Only the container scrolls — never scrollIntoView, which would drag the
+  // page viewport and pull the board off-screen on stacked layouts.
+  useLayoutEffect(() => {
+    if (!shouldAutoScrollRef.current) return;
+    const frame = requestAnimationFrame(pinToBottom);
+    return () => cancelAnimationFrame(frame);
+  }, [log.length]);
+
+  // A breakpoint switch or panel resize reflows the box without appending an entry;
+  // re-pin so the newest dispatch stays in view.
   useLayoutEffect(() => {
     const el = logContainerRef.current;
-    if (el && stickToBottom.current) el.scrollTop = el.scrollHeight;
-  }, [log.length]);
+    if (!el) return;
+    const observer = new ResizeObserver(() => {
+      if (shouldAutoScrollRef.current) el.scrollTop = el.scrollHeight;
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   const handleScroll = () => {
     const el = logContainerRef.current;
     if (!el) return;
-    stickToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight <= STICK_TO_BOTTOM_PX;
+    shouldAutoScrollRef.current = el.scrollHeight - el.scrollTop - el.clientHeight <= STICK_TO_BOTTOM_PX;
   };
 
   return (
     <div
       ref={logContainerRef}
       onScroll={handleScroll}
-      className="log-scroll max-h-72 min-h-0 space-y-1.5 overflow-y-auto overscroll-contain pr-1 text-xs leading-snug lg:max-h-[420px] lg:flex-1"
+      className="log-scroll max-h-72 min-h-0 space-y-1.5 overflow-y-auto overscroll-contain pr-1 text-xs leading-snug lg:max-h-80 lg:flex-1"
     >
       {log.length === 0 && <p className="text-parchment/35">No dispatches yet.</p>}
       {log.map((entry, index) => {

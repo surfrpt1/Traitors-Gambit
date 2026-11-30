@@ -270,7 +270,7 @@ export function GameTable({
   const opponentWord = opposite(yourColor);
 
   return (
-    <div className="mx-auto flex min-h-screen w-full max-w-6xl flex-col gap-4 px-4 py-5">
+    <div className="mx-auto flex min-h-screen w-full max-w-[1140px] flex-col gap-4 px-4 py-5 sm:px-6">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="font-display text-lg uppercase tracking-[0.3em] text-parchment/90">Traitor&rsquo;s Gambit</p>
@@ -318,8 +318,8 @@ export function GameTable({
         </div>
       </header>
 
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
-        <main className="flex min-w-0 flex-1 flex-col items-center gap-3">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,620px)_360px] lg:items-start lg:justify-center lg:gap-8">
+        <main className="flex min-w-0 flex-col items-center gap-3">
           {status !== null && !status.opponentJoined && (
             <div className="flex w-full max-w-[min(72vh,640px)] items-center justify-between gap-3 rounded-lg border border-ember/40 bg-ember/10 px-3.5 py-2.5">
               <p className="text-sm text-ember">
@@ -523,7 +523,7 @@ export function GameTable({
           </p>
         </main>
 
-        <aside className="panel flex w-full flex-col gap-4 p-4 lg:w-80 lg:shrink-0">
+        <aside className="panel flex w-full flex-col gap-4 p-4">
           <section>
             {botGame ? (
               <>
