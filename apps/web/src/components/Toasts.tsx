@@ -9,7 +9,7 @@ const TONES: Record<Toast['tone'], string> = {
 export function Toasts({ toasts, dismiss }: { toasts: Toast[]; dismiss: (id: number) => void }) {
   if (toasts.length === 0) return null;
   return (
-    <div className="pointer-events-none fixed right-4 top-4 z-50 flex w-[min(92vw,360px)] flex-col gap-2">
+    <div className="pointer-events-none fixed right-4 top-20 z-50 flex w-[min(92vw,360px)] flex-col gap-2">
       {toasts.map((toast) => (
         <div
           key={toast.id}

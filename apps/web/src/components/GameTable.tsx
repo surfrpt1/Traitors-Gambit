@@ -56,6 +56,7 @@ export function GameTable({
   const [copied, setCopied] = useState(false);
   const [sidebarTab, setSidebarTab] = useState<'log' | 'rules'>('log');
   const [rulesDrawer, setRulesDrawer] = useState(false);
+  const [summaryDismissed, setSummaryDismissed] = useState(false);
 
   const sleeperHintPly = useRef<number>(-1);
 
@@ -81,6 +82,10 @@ export function GameTable({
       setStageMode(null);
       setStaged(null);
     }
+  }, [view.phase]);
+
+  useEffect(() => {
+    if (view.phase !== 'finished') setSummaryDismissed(false);
   }, [view.phase]);
 
   useEffect(() => {
@@ -286,9 +291,20 @@ export function GameTable({
             />
             You are {colorLabel(yourColor)}
           </span>
-          <span className={`chip ${myTurn ? 'border-ember/50 text-ember' : ''} ${botThinking ? 'animate-pulse' : ''}`}>
-            {turnText}
-          </span>
+          {finished ? (
+            <button
+              type="button"
+              onClick={() => setSummaryDismissed(false)}
+              title="Show the result summary"
+              className="chip hover:border-ember/40 hover:text-ember"
+            >
+              {statusText(view.status)}
+            </button>
+          ) : (
+            <span className={`chip ${myTurn ? 'border-ember/50 text-ember' : ''} ${botThinking ? 'animate-pulse' : ''}`}>
+              {turnText}
+            </span>
+          )}
           {yourKingInCheck && (
             <span className="chip animate-pulse border-blood/60 font-semibold text-blood">CHECK</span>
           )}
@@ -419,9 +435,26 @@ export function GameTable({
               onSquare={handleSquare}
             />
 
-            {finished && (
-              <div className="absolute inset-0 z-40 flex items-center justify-center bg-obsidian/80 p-4 backdrop-blur-sm">
-                <div className="panel w-full max-w-sm p-6 text-center">
+            {finished && !summaryDismissed && (
+              <div
+                onClick={() => setSummaryDismissed(true)}
+                role="dialog"
+                aria-modal="true"
+                aria-label="Match result"
+                className="absolute inset-0 z-40 flex items-center justify-center bg-obsidian/80 p-4 backdrop-blur-sm"
+              >
+                <div
+                  className="panel relative w-full max-w-sm p-6 text-center"
+                  onClick={(event) => event.stopPropagation()}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setSummaryDismissed(true)}
+                    aria-label="Dismiss summary and view the board"
+                    className="absolute right-3 top-3 rounded px-1.5 text-lg leading-none text-parchment/50 transition hover:text-parchment"
+                  >
+                    ×
+                  </button>
                   <p className="label text-ember/70">{statusText(view.status)}</p>
                   <h2 className="mt-1 font-display text-3xl text-parchment">{winnerText}</h2>
                   <p className="mt-1 text-sm text-parchment/60">{endReasonText(view.endReason, view.winner)}</p>
@@ -444,6 +477,13 @@ export function GameTable({
                   )}
                   <button type="button" onClick={leaveRoom} className="btn-ghost mt-2 w-full">
                     Leave table
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSummaryDismissed(true)}
+                    className="mt-3 text-xs text-parchment/55 underline-offset-2 transition hover:text-parchment hover:underline"
+                  >
+                    View board
                   </button>
                 </div>
               </div>
